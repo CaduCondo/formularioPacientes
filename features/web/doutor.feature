@@ -58,3 +58,25 @@ Funcionalidade: Área do doutor
     Então a página inicial e os termos não citam "Zelle"
     Quando eu volto às configurações e ligo a forma "Zelle"
     Então a página inicial e os termos citam "Zelle"
+
+  @sanity
+  Cenário: Criar o acesso da secretária
+    Dado que existe um paciente com cadastro completo
+    Quando eu entro na área do doutor
+    E eu clico no botão "Configurações"
+    E eu crio o acesso da secretária
+    E eu clico no botão "Sair"
+    E a secretária entra na área do doutor
+    E eu pesquiso esse paciente sem acento
+    E eu clico no paciente
+    Então vejo as respostas dos dois formulários
+    Mas não vejo os botões "Configurações" e "Marcar como pago"
+
+  Cenário: Remover o acesso da secretária
+    Quando eu entro na área do doutor
+    E eu clico no botão "Configurações"
+    E eu crio o acesso da secretária
+    E eu removo o acesso da secretária
+    E eu clico no botão "Sair"
+    E a secretária tenta entrar
+    Então vejo o aviso "Usuário ou senha incorretos."

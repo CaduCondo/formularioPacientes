@@ -3,6 +3,7 @@ import { api, el } from '/tela.js';
 
 const tela = document.getElementById('tela');
 const sair = document.getElementById('sair');
+let doutor = false; // quem entrou é o doutor? A API também confere.
 const dataHora = (d) => new Date(d).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 
 sair.addEventListener('click', async () => { await api('POST', '/doutor/sair'); telaEntrar(); });
@@ -25,7 +26,7 @@ function telaEntrar(recado = '') {
     botao.disabled = true;
     const r = await api('POST', '/doutor/entrar', { usuario: usuario.value, senha: senha.value });
     botao.disabled = false;
-    if (r.ok) return telaPacientes();
+    if (r.ok) { doutor = r.dados.doutor; return telaPacientes(); }
     aviso.replaceChildren(el('p', { classe: 'aviso' }, r.dados.erro));
     senha.value = ''; senha.focus();
   }
@@ -75,7 +76,7 @@ function detalhes(p, atualizarSelo) {
     recado.textContent = r.ok ? 'E-mail enviado.' : r.dados.erro;
   } }, p.email_enviado_em ? 'Reenviar e-mail' : 'Enviar e-mail');
   return [
-    el('div', { classe: 'barra' }, recado, marcar, p.finalizado_em && reenviar, el('button', { classe: 'botao claro pequeno', type: 'button', onclick: () => window.print() }, 'Imprimir')),
+    el('div', { classe: 'barra' }, recado, doutor && marcar, p.finalizado_em && reenviar, el('button', { classe: 'botao claro pequeno', type: 'button', onclick: () => window.print() }, 'Imprimir')),
     formulario(`Formulário 1: ${CADASTRO.titulo}`, CADASTRO, p.cadastro),
     p.triagem ? formulario(`Formulário 2: ${TRIAGEM.titulo}`, TRIAGEM, p.triagem)
       : el('div', { classe: 'bloco' }, el('h2', {}, `Formulário 2: ${TRIAGEM.titulo}`), el('p', {}, p.triagem_pulada ? 'O paciente informou que não se aplica.' : 'Ainda não preenchido.')),
@@ -128,7 +129,7 @@ function telaPacientes() {
   busca.addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(carregar, 250); });
   filtro.addEventListener('change', () => carregar());
   tela.className = 'painel';
-  tela.replaceChildren(el('div', { classe: 'painel-topo' }, el('h1', {}, 'Pacientes'), contagem, el('button', { classe: 'botao claro pequeno', type: 'button', onclick: telaConfiguracoes }, 'Configurações')), el('div', { classe: 'filtros' }, busca, filtro), lista, paginas);
+  tela.replaceChildren(el('div', { classe: 'painel-topo' }, el('h1', {}, 'Pacientes'), contagem, doutor && el('button', { classe: 'botao claro pequeno', type: 'button', onclick: telaConfiguracoes }, 'Configurações')), el('div', { classe: 'filtros' }, busca, filtro), lista, paginas);
   carregar();
 }
 
@@ -137,7 +138,7 @@ async function telaConfiguracoes() {
   if (r.status === 401) return;
   const recado = el('div', { role: 'alert' });
   const avisar = (texto) => recado.replaceChildren(...(texto ? [el('p', { classe: 'aviso' }, texto)] : []));
-  const feito = el('p', { role: 'status', classe: 'explica' });
+  const feito = el('p', { role: 'status', classe: 'feito' });
 
   const lista = el('ul', { classe: 'emails', 'aria-label': 'E-mails que recebem os cadastros' });
   const campo = el('input', { id: 'novo-email', type: 'email', maxlength: 160, autocomplete: 'off', required: true });
@@ -174,21 +175,58 @@ async function telaConfiguracoes() {
     return el('label', { classe: 'chave' }, el('span', {}, f.nome), caixa);
   };
 
+  // ---------- Usuários ----------
+  const campoTexto = (id, rotulo, extra = {}) => {
+    const c = el('input', { id, required: true, autocomplete: 'off', autocapitalize: 'none', maxlength: 80, ...extra });
+    return [c, el('div', { classe: 'campo' }, el('label', { for: id }, rotulo), c)];
+  };
+  const [nome, dNome] = campoTexto('u-nome', 'Nome', { autocapitalize: 'words' });
+  const [login, dLogin] = campoTexto('u-usuario', 'Usuário para entrar', { maxlength: 40 });
+  const [senha, dSenha] = campoTexto('u-senha', 'Senha (12 caracteres ou mais)', { type: 'password', autocomplete: 'new-password', maxlength: 200 });
+  const criar = el('button', { classe: 'botao', type: 'submit' }, 'Criar acesso');
+  const pessoas = el('ul', { classe: 'emails', 'aria-label': 'Usuários do painel' });
+  /** Chama, mostra o resultado e devolve se deu certo. */
+  async function mudar(metodo, caminho, corpo, sucesso) {
+    const x = await chamar(metodo, caminho, corpo);
+    avisar(x.ok ? '' : x.dados.erro); feito.textContent = x.ok ? sucesso : '';
+    if (x.ok) pintarPessoas(x.dados.usuarios);
+    return x.ok;
+  }
+  function pintarPessoas(usuarios) {
+    pessoas.replaceChildren(...(usuarios.length ? usuarios.map((u) => {
+      const trocar = el('button', { classe: 'botao claro pequeno', type: 'button', 'aria-label': `Trocar senha de ${u.nome}`, onclick: () => { trocar.replaceWith(formulario); nova.focus(); } }, 'Trocar senha');
+      const nova = el('input', { type: 'password', autocomplete: 'new-password', maxlength: 200, 'aria-label': `Nova senha de ${u.nome}`, placeholder: 'Nova senha' });
+      const formulario = el('form', { classe: 'nova-senha', novalidate: true, onsubmit: (e) => { e.preventDefault(); mudar('PUT', `/usuarios/${u.id}`, { senha: nova.value }, `Senha de ${u.nome} trocada.`); } },
+        nova, el('button', { classe: 'botao pequeno', type: 'submit' }, 'Salvar'));
+      return el('li', {}, el('span', { classe: 'pessoa' }, el('strong', {}, u.nome), el('small', {}, u.usuario)), trocar,
+        el('button', { classe: 'botao claro pequeno', type: 'button', 'aria-label': `Remover ${u.nome}`, onclick: () => mudar('DELETE', `/usuarios/${u.id}`, undefined, `${u.nome} não entra mais no painel.`) }, 'Remover'));
+    }) : [el('li', { classe: 'vazio' }, 'Só o doutor entra no painel.')]));
+  }
+  async function criarAcesso(e) {
+    e.preventDefault();
+    criar.disabled = true;
+    if (await mudar('POST', '/usuarios', { nome: nome.value, usuario: login.value, senha: senha.value }, `Acesso de ${nome.value.trim()} criado.`)) for (const c of [nome, login, senha]) c.value = '';
+    criar.disabled = false;
+  }
+
   tela.className = 'painel';
   tela.replaceChildren(
     el('div', { classe: 'painel-topo' }, el('h1', { tabindex: '-1' }, 'Configurações'), el('button', { classe: 'botao claro pequeno', type: 'button', onclick: telaPacientes }, 'Voltar para pacientes')),
-    recado, feito,
+    el('div', { classe: 'avisos' }, recado, feito),
     ...(!r.ok ? [] : [
       el('section', { classe: 'bloco' }, el('h2', {}, 'Quem recebe os cadastros'),
         el('p', { classe: 'explica' }, 'Cada cadastro concluído vai para todos desta lista, com as respostas de saúde. Inclua só quem pode ver esses dados.'),
         el('form', { classe: 'incluir', novalidate: true, onsubmit: incluirEmail }, el('label', { for: 'novo-email' }, 'Enviar e-mail para'), campo, incluir), lista),
+      el('section', { classe: 'bloco' }, el('h2', {}, 'Quem entra no painel'),
+        el('p', { classe: 'explica' }, 'Para a secretária, por exemplo. A pessoa pesquisa e lê os cadastros, imprime e reenvia o e-mail. Só o doutor marca pagamento e abre as configurações.'),
+        el('form', { classe: 'novo-usuario', novalidate: true, onsubmit: criarAcesso }, dNome, dLogin, dSenha, criar), pessoas),
       el('section', { classe: 'bloco' }, el('h2', {}, 'Formas de pagamento'),
         el('p', { classe: 'explica' }, 'As ligadas aparecem na página inicial, nos termos e no fim do cadastro. O botão de pagar com cartão some quando crédito e débito estão desligados.'),
         el('div', { classe: 'chaves' }, FORMAS_PAGAMENTO.map((f) => chave(f, r.dados.formas))))]));
-  if (r.ok) pintarEmails(r.dados.emails); else avisar(r.dados.erro);
+  if (r.ok) { pintarEmails(r.dados.emails); pintarPessoas(r.dados.usuarios); } else avisar(r.dados.erro);
   tela.querySelector('h1').focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
 
 const eu = await api('GET', '/doutor/eu');
-if (eu.ok) telaPacientes(); else telaEntrar(eu.status === 401 ? '' : eu.dados.erro);
+if (eu.ok) { doutor = eu.dados.doutor; telaPacientes(); } else telaEntrar(eu.status === 401 ? '' : eu.dados.erro);
