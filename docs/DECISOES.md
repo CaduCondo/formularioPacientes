@@ -6,7 +6,8 @@
 - **Obrigatórios.** Formulário 1: os do Google Forms, menos "Complemento", porque nem todo endereço tem. Formulário 2: identificação e dados básicos da lesão; o resto é opcional, em especial as perguntas íntimas.
 - **Opções do formulário 2.** O documento original tinha campos livres. Viraram opções com um espaço para explicar melhor. Ele também avisa que não foi conferido com o REDCap original do Miami Project: vale o Dr. Benedito revisar.
 - **Altura em centímetros**, convertida para pés e polegadas na leitura.
-- **Formas de pagamento.** O PDF cita cartão de crédito e transferência; o Google Forms cita também débito e Zelle. O site usa a lista completa.
+- **Formas de pagamento.** O PDF cita cartão de crédito e transferência; o Google Forms cita também débito e Zelle. O site usa a lista completa, e o doutor liga e desliga cada uma no painel. O Square aceita crédito e débito na mesma página, então o botão de cartão só some com os dois desligados.
+- **Destinatários dos cadastros** ficam no banco e são mudados no painel. Sempre fica pelo menos um, e toda mudança é registrada em `acessos`.
 - **Link do Square.** O link enviado é de um pedido único, já pago. A API cria um link por paciente, e o número do pedido liga o pagamento ao paciente.
 - **Login do doutor** vem de variáveis de ambiente, com sessão de 8 horas guardada no banco. Trocar a senha encerra as sessões.
 - **Rascunho do paciente** fica só na aba do navegador (`sessionStorage`).

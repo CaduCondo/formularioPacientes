@@ -1,4 +1,4 @@
-import { CADASTRO, TRIAGEM, resumo } from '/formularios.js';
+import { CADASTRO, FORMAS_PAGAMENTO, TRIAGEM, resumo } from '/formularios.js';
 import { api, el } from '/tela.js';
 
 const tela = document.getElementById('tela');
@@ -128,8 +128,66 @@ function telaPacientes() {
   busca.addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(carregar, 250); });
   filtro.addEventListener('change', () => carregar());
   tela.className = 'painel';
-  tela.replaceChildren(el('div', { classe: 'painel-topo' }, el('h1', {}, 'Pacientes'), contagem), el('div', { classe: 'filtros' }, busca, filtro), lista, paginas);
+  tela.replaceChildren(el('div', { classe: 'painel-topo' }, el('h1', {}, 'Pacientes'), contagem, el('button', { classe: 'botao claro pequeno', type: 'button', onclick: telaConfiguracoes }, 'Configurações')), el('div', { classe: 'filtros' }, busca, filtro), lista, paginas);
   carregar();
+}
+
+async function telaConfiguracoes() {
+  const r = await chamar('GET', '/configuracoes');
+  if (r.status === 401) return;
+  const recado = el('div', { role: 'alert' });
+  const avisar = (texto) => recado.replaceChildren(...(texto ? [el('p', { classe: 'aviso' }, texto)] : []));
+  const feito = el('p', { role: 'status', classe: 'explica' });
+
+  const lista = el('ul', { classe: 'emails', 'aria-label': 'E-mails que recebem os cadastros' });
+  const campo = el('input', { id: 'novo-email', type: 'email', maxlength: 160, autocomplete: 'off', required: true });
+  const incluir = el('button', { classe: 'botao', type: 'submit' }, 'Incluir');
+  function pintarEmails(emails) {
+    lista.replaceChildren(...(emails.length ? emails.map((email) => el('li', {}, el('span', {}, email),
+      el('button', { classe: 'botao claro pequeno', type: 'button', 'aria-label': `Remover ${email}`, onclick: async (e) => {
+        e.target.disabled = true;
+        const x = await chamar('DELETE', '/emails', { email });
+        avisar(x.ok ? '' : x.dados.erro); feito.textContent = x.ok ? `${email} saiu da lista.` : '';
+        if (x.ok) { pintarEmails(x.dados.emails); campo.focus(); } else e.target.disabled = false;
+      } }, 'Remover')))
+      : [el('li', { classe: 'vazio' }, 'Nenhum e-mail ainda. Sem destinatário, os cadastros ficam só no painel.')]));
+  }
+  async function incluirEmail(e) {
+    e.preventDefault();
+    incluir.disabled = true;
+    const x = await chamar('POST', '/emails', { email: campo.value });
+    incluir.disabled = false;
+    avisar(x.ok ? '' : x.dados.erro); feito.textContent = x.ok ? 'E-mail incluído.' : '';
+    if (x.ok) { pintarEmails(x.dados.emails); campo.value = ''; }
+    campo.focus();
+  }
+
+  const chave = (f, ativas) => {
+    const caixa = el('input', { type: 'checkbox', role: 'switch', checked: ativas.includes(f.id), onchange: async () => {
+      caixa.disabled = true;
+      const x = await chamar('PUT', '/pagamentos', { id: f.id, ativa: caixa.checked });
+      caixa.disabled = false;
+      if (!x.ok) caixa.checked = !caixa.checked;
+      avisar(x.ok ? '' : x.dados.erro); feito.textContent = x.ok ? `${f.nome}: ${caixa.checked ? 'aparece' : 'não aparece mais'} para o paciente.` : '';
+      caixa.focus();
+    } });
+    return el('label', { classe: 'chave' }, el('span', {}, f.nome), caixa);
+  };
+
+  tela.className = 'painel';
+  tela.replaceChildren(
+    el('div', { classe: 'painel-topo' }, el('h1', { tabindex: '-1' }, 'Configurações'), el('button', { classe: 'botao claro pequeno', type: 'button', onclick: telaPacientes }, 'Voltar para pacientes')),
+    recado, feito,
+    ...(!r.ok ? [] : [
+      el('section', { classe: 'bloco' }, el('h2', {}, 'Quem recebe os cadastros'),
+        el('p', { classe: 'explica' }, 'Cada cadastro concluído vai para todos desta lista, com as respostas de saúde. Inclua só quem pode ver esses dados.'),
+        el('form', { classe: 'incluir', novalidate: true, onsubmit: incluirEmail }, el('label', { for: 'novo-email' }, 'Enviar e-mail para'), campo, incluir), lista),
+      el('section', { classe: 'bloco' }, el('h2', {}, 'Formas de pagamento'),
+        el('p', { classe: 'explica' }, 'As ligadas aparecem na página inicial, nos termos e no fim do cadastro. O botão de pagar com cartão some quando crédito e débito estão desligados.'),
+        el('div', { classe: 'chaves' }, FORMAS_PAGAMENTO.map((f) => chave(f, r.dados.formas))))]));
+  if (r.ok) pintarEmails(r.dados.emails); else avisar(r.dados.erro);
+  tela.querySelector('h1').focus({ preventScroll: true });
+  window.scrollTo(0, 0);
 }
 
 const eu = await api('GET', '/doutor/eu');

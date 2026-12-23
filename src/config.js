@@ -26,10 +26,11 @@ export function config() {
 }
 
 /** Só diz se cada parte está ligada; nunca devolve o valor. */
-export function situacao(c = config()) {
+export function situacao(para = config().email.para) {
+  const c = config();
   return {
     login: senhaAceitavel(c.admin),
-    email: !!(c.email.chave && c.email.para.length),
+    email: !!(c.email.chave && para.length),
     pagamento: !!(c.square.token && c.square.local),
     avisoDePagamento: !!c.square.chaveWebhook,
   };

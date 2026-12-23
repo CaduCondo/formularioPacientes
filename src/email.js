@@ -39,15 +39,15 @@ ${blocos.map((b) => tituloFormulario(b.titulo) + b.secoes.map(secaoHtml).join(''
 }
 
 /** Devolve true se o provedor aceitou. Nunca lança: falha de e-mail não pode derrubar o cadastro. */
-export async function enviarCadastro(p) {
+export async function enviarCadastro(p, para) {
   const c = config();
-  if (!c.email.chave || !c.email.para.length) { console.warn('E-mail não configurado (RESEND_API_KEY, EMAIL_PARA).'); return false; }
+  if (!c.email.chave || !para.length) { console.warn('E-mail não configurado (falta RESEND_API_KEY ou destinatário).'); return false; }
   const { assunto, html, texto } = montarEmail(p, c.siteUrl);
   try {
     const r = await fetch(`${c.email.url}/emails`, {
       method: 'POST',
       headers: { authorization: `Bearer ${c.email.chave}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from: c.email.de, to: c.email.para, reply_to: p.email, subject: assunto, html, text: texto }),
+      body: JSON.stringify({ from: c.email.de, to: para, reply_to: p.email, subject: assunto, html, text: texto }),
       signal: AbortSignal.timeout(10_000),
     });
     if (!r.ok) console.error(`E-mail recusado pelo provedor (status ${r.status}).`);

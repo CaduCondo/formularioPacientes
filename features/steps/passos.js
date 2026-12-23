@@ -148,3 +148,32 @@ Then('o HTML aparece como texto e nada é executado', async ({ page }) => {
   expect(await page.evaluate(() => window.invadido)).toBeUndefined();
   await expect(page.locator('.expandido img')).toHaveCount(0);
 });
+
+// ---------- Configurações do doutor ----------
+const listaDeEmails = (page) => page.getByRole('list', { name: 'E-mails que recebem os cadastros' });
+async function incluirEmail(page, email) { await page.getByLabel('Enviar e-mail para').fill(email); await botao(page, 'Incluir').click(); }
+When('eu incluo um novo e-mail na lista', async ({ page, ctx }) => { ctx.destino = `novo-${ctx.email}`; await incluirEmail(page, ctx.destino); });
+When('eu tento incluir {string} na lista', async ({ page }, email) => { await incluirEmail(page, email); });
+Then('o e-mail aparece na lista', async ({ page, ctx }) => { await expect(listaDeEmails(page)).toContainText(ctx.destino); });
+Then('o próximo cadastro também vai para esse e-mail', async ({ request, ctx }) => {
+  await criarPaciente(request, ctx);
+  const [email] = (await (await request.get(`${FALSOS}/recebidos`)).json()).filter((r) => r.url === '/emails' && r.corpo.reply_to === ctx.email);
+  expect(email.corpo.to).toContain(ctx.destino);
+});
+When('eu removo esse e-mail', async ({ page, ctx }) => { await botao(page, `Remover ${ctx.destino}`).click(); });
+Then('o e-mail não aparece mais na lista', async ({ page, ctx }) => { await expect(listaDeEmails(page)).not.toContainText(ctx.destino); });
+async function mudarForma(page, nome, ligar) {
+  const resposta = page.waitForResponse((r) => r.url().endsWith('/doutor/pagamentos'));
+  await page.getByRole('switch', { name: nome }).setChecked(ligar);
+  expect((await resposta).status()).toBe(200);
+}
+When('eu desligo a forma de pagamento {string}', async ({ page }, nome) => { await mudarForma(page, nome, false); });
+When('eu volto às configurações e ligo a forma {string}', async ({ page }, nome) => { await page.goto('/doutor'); await botao(page, 'Configurações').click(); await mudarForma(page, nome, true); });
+Then(/^a página inicial e os termos (não citam|citam) "(.+)"$/, async ({ page }, como, nome) => {
+  for (const [endereco, onde] of [['/', '#formas'], ['/cadastro', '.termos']]) {
+    await page.goto(endereco);
+    const texto = expect(page.locator(onde));
+    await expect(page.locator(onde)).toContainText('artão de crédito');
+    await (como === 'citam' ? texto.toContainText(nome) : texto.not.toContainText(nome));
+  }
+});
