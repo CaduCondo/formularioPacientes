@@ -4,8 +4,9 @@ import { config, senhaAceitavel, situacao } from './config.js';
 import { sql } from './banco.js';
 import { enviarCadastro } from './email.js';
 import { alternarForma, destinatarios, formasAtivas, incluirDestinatario, removerDestinatario } from './ajustes.js';
+import { criarUsuario, listarUsuarios, removerUsuario, trocarSenha } from './usuarios.js';
 import { avisoVerdadeiro, criarLink, pagamentoConcluido } from './square.js';
-import { hash, iguais, lerCookie, normalizar, novoToken } from './seguranca.js';
+import { hash, iguais, lerCookie, normalizar, novoToken, senhaConfere } from './seguranca.js';
 
 const COOKIE = 'sessao';
 const HORAS_SESSAO = 8;
@@ -114,25 +115,39 @@ const cookie = (valor, segundos) => `${COOKIE}=${valor}; Path=/api; HttpOnly; Sa
 
 async function entrar(req) {
   const { admin } = config();
-  if (!senhaAceitavel(admin)) return falha(503, 'O acesso do doutor ainda não foi configurado.');
   const usuario = String(req.corpo?.usuario || '').trim().toLowerCase();
   const chaveUsuario = `login:${hash(`${req.ip}|${usuario}`)}`;
   const chaveIp = `login-ip:${hash(req.ip)}`;
   if (await quantas(chaveUsuario, 15) >= 5 || await quantas(chaveIp, 15) >= 20) return falha(429, 'Muitas tentativas. Espere 15 minutos e tente de novo.');
-  const certo = iguais(usuario, admin.usuario.toLowerCase()) & iguais(req.corpo?.senha || '', admin.senha);
-  if (!certo) { await anotar(chaveUsuario, chaveIp); return falha(401, 'Usuário ou senha incorretos.'); }
+  const senha = String(req.corpo?.senha || '').slice(0, 200);
+  const doutor = senhaAceitavel(admin) && !!(iguais(usuario, admin.usuario.toLowerCase()) & iguais(senha, admin.senha));
+  let pessoa;
+  if (!doutor) {
+    if (!senhaAceitavel(admin) && !(await listarUsuarios()).length) return falha(503, 'O acesso do doutor ainda não foi configurado.');
+    [pessoa] = await sql('select * from usuarios where usuario = $1', [usuario]);
+    if (!await senhaConfere(senha, pessoa?.senha_hash)) pessoa = undefined;
+  }
+  if (!doutor && !pessoa) { await anotar(chaveUsuario, chaveIp); return falha(401, 'Usuário ou senha incorretos.'); }
   await sql('delete from tentativas where chave = $1', [chaveUsuario]);
   await sql('delete from sessoes where expira_em < now()');
   const token = novoToken();
-  // A sessão guarda a marca da senha: trocou a senha, as sessões antigas deixam de valer.
+  if (pessoa) {
+    // Só grava se a senha ainda é a que foi conferida: troca no meio do caminho não deixa sessão antiga.
+    await sql("insert into sessoes (token_hash, usuario, usuario_id, expira_em) select $1, usuario, id, now() + $2 * interval '1 hour' from usuarios where id = $3 and senha_hash = $4", [hash(token), HORAS_SESSAO, pessoa.id, pessoa.senha_hash]);
+    return ok(quemE({ usuario: pessoa.usuario, usuario_id: pessoa.id }), 200, { 'set-cookie': cookie(token, HORAS_SESSAO * 3600) });
+  }
+  // A sessão do doutor guarda a marca da senha: trocou a senha, as sessões antigas deixam de valer.
   await sql("insert into sessoes (token_hash, usuario, expira_em) values ($1, $2, now() + $3 * interval '1 hour')", [hash(token + admin.senha), admin.usuario, HORAS_SESSAO]);
-  return ok({ usuario: admin.usuario }, 200, { 'set-cookie': cookie(token, HORAS_SESSAO * 3600) });
+  return ok(quemE({ usuario: admin.usuario }), 200, { 'set-cookie': cookie(token, HORAS_SESSAO * 3600) });
 }
+
+/** Só o login do doutor (o da Vercel) mexe em pagamentos, configurações e usuários. */
+const quemE = (s) => ({ usuario: s.usuario, doutor: !s.usuario_id });
 
 async function sessao(req) {
   const t = lerCookie(req.cabecalhos.cookie, COOKIE);
   if (!t) return null;
-  return (await sql('select * from sessoes where token_hash = $1 and expira_em > now()', [hash(t + config().admin.senha)]))[0] || null;
+  return (await sql('select * from sessoes where expira_em > now() and ((token_hash = $1 and usuario_id is null) or (token_hash = $2 and usuario_id is not null))', [hash(t + config().admin.senha), hash(t)]))[0] || null;
 }
 
 const registrar = (s, id, acao) => sql('insert into acessos (usuario, paciente_id, acao) values ($1, $2, $3)', [s.usuario, id, acao]);
@@ -176,7 +191,7 @@ async function reenviar(s, id) {
 }
 
 // Configurações do painel. O e-mail vai no corpo, nunca no endereço, para não ficar em log.
-const configuracoes = async () => ({ emails: await destinatarios(), formas: await formasAtivas() });
+const configuracoes = async () => ({ emails: await destinatarios(), formas: await formasAtivas(), usuarios: await listarUsuarios() });
 const emailDoCorpo = (req) => String(req.corpo?.email || '').trim().toLowerCase();
 
 async function incluirEmail(req, s) {
@@ -194,6 +209,22 @@ async function removerEmail(req, s) {
   const problema = await removerDestinatario(email);
   if (problema) return falha(409, problema);
   await registrar(s, null, `removeu o destinatário ${email}`);
+  return ok(await configuracoes());
+}
+
+async function novoUsuario(req, s) {
+  const r = await criarUsuario(req.corpo || {});
+  if (r.erro) return falha(422, r.erro);
+  await registrar(s, null, `criou o usuário ${r.usuario}`);
+  return ok(await configuracoes(), 201);
+}
+
+async function mudarUsuario(req, s, id) {
+  const remover = req.metodo === 'DELETE';
+  const r = remover ? await removerUsuario(id) : await trocarSenha(id, req.corpo?.senha);
+  if (r.erro) return falha(422, r.erro);
+  if (!r.usuario) return falha(404, 'Usuário não encontrado.');
+  await registrar(s, null, `${remover ? 'removeu' : 'trocou a senha de'} ${r.usuario}`);
   return ok(await configuracoes());
 }
 
@@ -230,19 +261,24 @@ async function rotear(req) {
   if (req.caminho.startsWith('/api/doutor/')) {
     const s = await sessao(req);
     if (!s) return falha(401, 'Entre para continuar.');
-    if (rota === 'GET /api/doutor/eu') return ok({ usuario: s.usuario });
+    if (rota === 'GET /api/doutor/eu') return ok(quemE(s));
     if (rota === 'POST /api/doutor/sair') { await sql('delete from sessoes where token_hash = $1', [s.token_hash]); return ok({ ok: true }, 200, { 'set-cookie': cookie('', 0) }); }
     if (rota === 'GET /api/doutor/pacientes') return listar(req);
+    const [, id, acao = ''] = req.caminho.match(/^\/api\/doutor\/pacientes\/([^/]+)(\/[a-z]+)?$/) || [];
+    if (id && UUID.test(id)) {
+      if (req.metodo === 'GET' && !acao) return abrir(s, id);
+      if (req.metodo === 'POST' && acao === '/email') return reenviar(s, id);
+    }
+    // Daqui para baixo, só o doutor.
+    if (s.usuario_id) return falha(403, 'Só o doutor pode fazer isso.');
+    if (id && UUID.test(id) && req.metodo === 'PUT' && acao === '/pagamento') return marcarPagamento(req, s, id);
     if (rota === 'GET /api/doutor/configuracoes') return ok(await configuracoes());
     if (rota === 'POST /api/doutor/emails') return incluirEmail(req, s);
     if (rota === 'DELETE /api/doutor/emails') return removerEmail(req, s);
     if (rota === 'PUT /api/doutor/pagamentos') return mudarForma(req, s);
-    const [, id, acao = ''] = req.caminho.match(/^\/api\/doutor\/pacientes\/([^/]+)(\/[a-z]+)?$/) || [];
-    if (id && UUID.test(id)) {
-      if (req.metodo === 'GET' && !acao) return abrir(s, id);
-      if (req.metodo === 'PUT' && acao === '/pagamento') return marcarPagamento(req, s, id);
-      if (req.metodo === 'POST' && acao === '/email') return reenviar(s, id);
-    }
+    if (rota === 'POST /api/doutor/usuarios') return novoUsuario(req, s);
+    const [, usuarioId] = req.caminho.match(/^\/api\/doutor\/usuarios\/([^/]+)$/) || [];
+    if (UUID.test(usuarioId || '') && ['PUT', 'DELETE'].includes(req.metodo)) return mudarUsuario(req, s, usuarioId);
   }
   return falha(404, 'Endereço não encontrado.');
 }

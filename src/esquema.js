@@ -47,7 +47,16 @@ create table if not exists formas_pagamento (
   id text primary key,
   ativa boolean not null
 );
+create table if not exists usuarios (
+  id uuid primary key default gen_random_uuid(),
+  nome text not null,
+  usuario text not null unique,
+  senha_hash text not null,
+  criado_em timestamptz not null default now()
+);
+alter table sessoes add column if not exists usuario_id uuid references usuarios (id) on delete cascade;
 alter table acessos alter column paciente_id drop not null;
+alter table usuarios enable row level security;
 alter table destinatarios enable row level security;
 alter table formas_pagamento enable row level security;
 alter table pacientes enable row level security;

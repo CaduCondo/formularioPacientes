@@ -177,3 +177,21 @@ Then(/^a página inicial e os termos (não citam|citam) "(.+)"$/, async ({ page 
     await (como === 'citam' ? texto.toContainText(nome) : texto.not.toContainText(nome));
   }
 });
+
+// ---------- Usuários do painel ----------
+const loginDaSecretaria = (ctx) => ctx.email.split('@')[0].slice(0, 30);
+async function preencherLogin(page, usuario, senha) { await page.getByLabel('Usuário').fill(usuario); await page.getByLabel('Senha').fill(senha); await botao(page, 'Entrar').click(); }
+When('eu crio o acesso da secretária', async ({ page, ctx }) => {
+  await page.getByLabel('Nome', { exact: true }).fill(`Rita ${loginDaSecretaria(ctx)}`);
+  await page.getByLabel('Usuário para entrar').fill(loginDaSecretaria(ctx));
+  await page.getByLabel('Senha (12 caracteres ou mais)').fill(SENHA);
+  await botao(page, 'Criar acesso').click();
+  await expect(page.getByRole('list', { name: 'Usuários do painel' })).toContainText(loginDaSecretaria(ctx));
+});
+When('eu removo o acesso da secretária', async ({ page, ctx }) => {
+  await botao(page, `Remover Rita ${loginDaSecretaria(ctx)}`).click();
+  await expect(page.getByRole('list', { name: 'Usuários do painel' })).not.toContainText(loginDaSecretaria(ctx));
+});
+When('a secretária entra na área do doutor', async ({ page, ctx }) => { await etapa(page, 'Área do doutor'); await preencherLogin(page, loginDaSecretaria(ctx), SENHA); await etapa(page, 'Pacientes'); });
+When('a secretária tenta entrar', async ({ page, ctx }) => { await etapa(page, 'Área do doutor'); await preencherLogin(page, loginDaSecretaria(ctx), SENHA); });
+Then('não vejo os botões {string} e {string}', async ({ page }, a, b) => { for (const nome of [a, b]) await expect(botao(page, nome)).toHaveCount(0); });

@@ -11,7 +11,8 @@ export function usarBanco(b) { banco = b; pronto = null; }
 function abrir() {
   const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
   if (!url) throw Object.assign(new Error('DATABASE_URL não configurada'), { semBanco: true });
-  const pool = new pg.Pool({ connectionString: url, max: Number(process.env.BANCO_CONEXOES || 5), idleTimeoutMillis: 10_000, connectionTimeoutMillis: 10_000 });
+  // verify-full: confere o certificado do banco. É o que o pg já faz com "require", dito de forma explícita.
+  const pool = new pg.Pool({ connectionString: url.replace(/sslmode=(require|prefer|verify-ca)\b/, 'sslmode=verify-full'), max: Number(process.env.BANCO_CONEXOES || 5), idleTimeoutMillis: 10_000, connectionTimeoutMillis: 10_000 });
   pool.on('error', (e) => console.error('conexão ociosa do banco caiu:', e.message));
   return {
     query: (sql, params) => pool.query(sql, params),

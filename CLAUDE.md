@@ -13,7 +13,7 @@ Site da consultoria em pesquisa clínica do Dr. Benedito Amorim (Brain Leap Cons
 Issue → branch → cenário `.feature` → código → `npm test` e `npm run bdd` → PR com `Closes #N` → CI verde → merge na `main` (a Vercel publica) → smoke em produção.
 
 ## Estrutura
-- `public/` site (HTML, CSS e JS puros) · `src/app.js` regras da API · `src/banco.js`, `src/esquema.js` Postgres · `src/ajustes.js` destinatários e formas de pagamento do painel · `src/email.js` Resend · `src/square.js` pagamento
+- `public/` site (HTML, CSS e JS puros) · `src/app.js` regras da API · `src/banco.js`, `src/esquema.js` Postgres · `src/ajustes.js` destinatários e formas de pagamento do painel · `src/usuarios.js` acessos da secretária e outros · `src/email.js` Resend · `src/square.js` pagamento
 - `api/index.js` entrada da Vercel · `src/servidor.js` servidor local
 - `test/` unitários e API · `features/` BDD (api, web, mobile) · `carga/` k6 · `tools/ci/relatar.js` relatório, issues e e-mail
 

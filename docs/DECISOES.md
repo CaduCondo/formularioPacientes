@@ -10,4 +10,5 @@
 - **Destinatários dos cadastros** ficam no banco e são mudados no painel. Sempre fica pelo menos um, e toda mudança é registrada em `acessos`.
 - **Link do Square.** O link enviado é de um pedido único, já pago. A API cria um link por paciente, e o número do pedido liga o pagamento ao paciente.
 - **Login do doutor** vem de variáveis de ambiente, com sessão de 8 horas guardada no banco. Trocar a senha encerra as sessões.
+- **Outros usuários do painel** ficam no banco, com senha em scrypt. Leem os cadastros e reenviam o e-mail; pagamento, configurações e usuários são só do doutor. Trocar a senha ou remover encerra o acesso na hora.
 - **Rascunho do paciente** fica só na aba do navegador (`sessionStorage`).
