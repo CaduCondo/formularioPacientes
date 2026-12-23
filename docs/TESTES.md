@@ -5,7 +5,7 @@
 | Unitários e API | `node:test` + PGlite | `npm test` | todo PR e `main` |
 | Sanity | Playwright, `@sanity` | `npm run sanity` | antes dos funcionais |
 | Funcionais (API, web, celular) | Playwright + playwright-bdd | `npm run bdd` | todo PR e `main` |
-| Smoke | Playwright, `@smoke` (só leitura) | `BASE_URL=https://... npm run smoke` | depois de cada deploy de produção |
+| Smoke | Playwright, `@smoke` (só leitura) | `BASE_URL=https://... npm run smoke` | depois do CI da `main` passar |
 | Performance (5 usuários) | k6 | `npm run carga:performance` | todo PR e `main` |
 | Carga (40 usuários) | k6 | `npm run carga:carga` | todo PR e `main` |
 | Estresse (até 250 usuários) e recuperação | k6 | `npm run carga:estresse` | todo PR e `main` |
