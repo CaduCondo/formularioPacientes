@@ -127,18 +127,18 @@ test('cinco senhas erradas bloqueiam, mesmo com a certa depois', async () => {
   assert.equal((await chamar('POST /api/doutor/entrar', { usuario: 'doutor', senha: SENHA })).status, 429);
   assert.equal((await chamar('POST /api/doutor/entrar', { usuario: 'doutor', senha: SENHA }, {}, '3.3.3.3')).status, 200);
 });
-const SECRETARIA = { nome: 'Rita Exemplo', usuario: 'Rita', senha: 'senha-da-rita-teste' };
+const SECRETARIA = { nome: 'Rita Exemplo', usuario: 'Rita', email: 'rita@exemplo.com', senha: 'senha-da-rita-teste' };
 const entrarComo = async (usuario, senha) => { const r = await chamar('POST /api/doutor/entrar', { usuario, senha }); return { ...r, cookie: r.cabecalhos['set-cookie']?.split(';')[0] }; };
 test('secretária: lê os cadastros, mas pagamento, configurações e usuários são só do doutor', async () => {
   const { id } = await novo();
   const s = await entrar();
   const criado = await chamar('POST /api/doutor/usuarios', SECRETARIA, s);
   assert.equal(criado.status, 201);
-  assert.deepEqual(Object.keys(criado.corpo.usuarios[0]).sort(), ['id', 'nome', 'usuario']);
+  assert.deepEqual(Object.keys(criado.corpo.usuarios[0]).sort(), ['admin', 'email', 'id', 'nome', 'usuario']);
   const r = await entrarComo('rita', SECRETARIA.senha);
-  assert.deepEqual([r.status, r.corpo], [200, { usuario: 'rita', doutor: false }]);
+  assert.deepEqual([r.status, r.corpo], [200, { usuario: 'rita', admin: false }]);
   const h = { cookie: r.cookie };
-  assert.deepEqual((await chamar('GET /api/doutor/eu', undefined, h)).corpo, { usuario: 'rita', doutor: false });
+  assert.deepEqual((await chamar('GET /api/doutor/eu', undefined, h)).corpo, { usuario: 'rita', admin: false });
   assert.equal((await chamar('GET /api/doutor/pacientes', undefined, h)).corpo.total, 1);
   assert.equal((await chamar(`GET /api/doutor/pacientes/${id}`, undefined, h)).status, 200);
   assert.equal((await chamar(`POST /api/doutor/pacientes/${id}/email`, undefined, h)).status, 200);
@@ -167,12 +167,52 @@ test('trocar a senha ou remover o usuário encerra o acesso na hora', async () =
   assert.equal((await chamar(`DELETE /api/doutor/usuarios/${uid}`, undefined, s)).status, 404);
   assert.equal((await chamar('GET /api/doutor/eu', undefined, s)).status, 200);
 });
+test('administrador criado no painel faz tudo; deixa de fazer quando é removido', async () => {
+  const { id } = await novo();
+  const s = await entrar();
+  const uid = (await chamar('POST /api/doutor/usuarios', { ...SECRETARIA, admin: true }, s)).corpo.usuarios[0].id;
+  const h = { cookie: (await entrarComo('rita', SECRETARIA.senha)).cookie };
+  assert.equal((await chamar('GET /api/doutor/configuracoes', undefined, h)).status, 200);
+  assert.equal((await chamar(`PUT /api/doutor/pacientes/${id}/pagamento`, { pagamento: 'pago' }, h)).corpo.pago_via, 'Marcado por rita');
+  await chamar(`DELETE /api/doutor/usuarios/${uid}`, undefined, s);
+  assert.equal((await chamar('GET /api/doutor/configuracoes', undefined, h)).status, 401);
+  assert.equal((await chamar('POST /api/doutor/usuarios', { ...SECRETARIA, admin: 'sim' }, s)).corpo.usuarios[0].admin, false);
+});
+const linkDaSenha = async () => (await recebidos('/emails')).at(-1).corpo.text.match(/\/doutor#senha=([\w-]+)/)?.[1];
+test('esqueci minha senha: link por e-mail, uma vez só, e encerra a sessão antiga', async () => {
+  await chamar('POST /api/doutor/usuarios', SECRETARIA, await entrar());
+  const antiga = await entrarComo('rita', SECRETARIA.senha);
+  assert.deepEqual((await chamar('POST /api/doutor/esqueci', { quem: ' RITA@exemplo.com ' })).corpo, { ok: true });
+  assert.deepEqual((await recebidos('/emails')).at(-1).corpo.to, ['rita@exemplo.com']);
+  const token = await linkDaSenha();
+  assert.equal((await sql('select token_hash from redefinicoes'))[0].token_hash.includes(token), false);
+  const trocar = async (t, senha) => (await chamar('POST /api/doutor/senha', { token: t, senha })).status;
+  assert.equal(await trocar(token, 'curta'), 422);
+  assert.equal(await trocar('inventado', 'senha-nova-da-rita'), 422);
+  assert.equal(await trocar(token, 'senha-nova-da-rita'), 200);
+  assert.equal(await trocar(token, 'mais-uma-senha-nova'), 422);
+  assert.equal((await chamar('GET /api/doutor/eu', undefined, { cookie: antiga.cookie })).status, 401);
+  assert.equal((await entrarComo('rita', SECRETARIA.senha)).status, 401);
+  assert.equal((await entrarComo('rita', 'senha-nova-da-rita')).status, 200);
+});
+test('esqueci minha senha: não revela quem existe, vence em 1 hora e tem limite', async () => {
+  await chamar('POST /api/doutor/usuarios', SECRETARIA, await entrar());
+  const antes = (await recebidos('/emails')).length;
+  for (const quem of ['ninguem', 'doutor']) assert.deepEqual((await chamar('POST /api/doutor/esqueci', { quem })).corpo, { ok: true });
+  assert.equal((await recebidos('/emails')).length, antes);
+  const st = [];
+  for (let i = 0; i < 4; i++) st.push((await chamar('POST /api/doutor/esqueci', { quem: 'rita' })).status);
+  assert.deepEqual(st, [200, 200, 200, 429]);
+  await sql("update redefinicoes set expira_em = now() - interval '1 minute'");
+  assert.equal((await chamar('POST /api/doutor/senha', { token: await linkDaSenha(), senha: 'senha-nova-da-rita' })).status, 422);
+});
 test('usuário inválido ou repetido é recusado e a senha não fica legível no banco', async () => {
   const s = await entrar();
   const criar = async (mais) => (await chamar('POST /api/doutor/usuarios', { ...SECRETARIA, ...mais }, s)).status;
-  for (const mais of [{ nome: ' ' }, { usuario: 'a b' }, { usuario: 'jo' }, { senha: 'curta' }, { senha: ' '.repeat(12) }, { senha: 123456789012 }, { usuario: 'DOUTOR' }]) assert.equal(await criar(mais), 422, JSON.stringify(mais));
+  for (const mais of [{ nome: ' ' }, { usuario: 'a b' }, { usuario: 'jo' }, { senha: 'curta' }, { senha: ' '.repeat(12) }, { senha: 123456789012 }, { usuario: 'DOUTOR' }, { email: '' }, { email: 'x' }]) assert.equal(await criar(mais), 422, JSON.stringify(mais));
   assert.equal(await criar({}), 201);
-  assert.equal(await criar({ usuario: 'RITA' }), 422);
+  assert.equal(await criar({ usuario: 'RITA', email: 'outro@exemplo.com' }), 422);
+  assert.equal(await criar({ usuario: 'outra' }), 422); // e-mail repetido
   assert.equal((await sql('select senha_hash from usuarios'))[0].senha_hash.includes(SECRETARIA.senha), false);
 });
 test('sem senha configurada, ou com senha curta, ninguém entra', async () => {

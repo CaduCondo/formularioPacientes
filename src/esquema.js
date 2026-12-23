@@ -54,6 +54,14 @@ create table if not exists usuarios (
   senha_hash text not null,
   criado_em timestamptz not null default now()
 );
+alter table usuarios add column if not exists email text unique;
+alter table usuarios add column if not exists admin boolean not null default false;
+create table if not exists redefinicoes (
+  token_hash text primary key,
+  usuario_id uuid not null references usuarios (id) on delete cascade,
+  expira_em timestamptz not null
+);
+alter table redefinicoes enable row level security;
 alter table sessoes add column if not exists usuario_id uuid references usuarios (id) on delete cascade;
 alter table acessos alter column paciente_id drop not null;
 alter table usuarios enable row level security;

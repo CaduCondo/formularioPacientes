@@ -6,7 +6,7 @@ Site da consultoria em pesquisa clínica do Dr. Benedito Amorim (Brain Leap Cons
 1. **O repositório é público e os dados são de saúde.** Nenhum dado real de paciente, e-mail pessoal ou chave em código, teste, issue, log ou imagem. Massa de teste só em `test/massa.js`, com pessoas inventadas.
 2. As perguntas vivem só em `public/formularios.js`. Tela, validação do servidor, e-mail e área do doutor leem de lá.
 3. O cadastro nunca se perde: e-mail ou Square fora do ar não pode impedir o paciente de terminar.
-4. "Pago" só muda por aviso assinado do Square ou pelo doutor.
+4. "Pago" só muda por aviso assinado do Square ou por administrador do painel (o doutor e quem ele marcar).
 5. Teste de carga nunca roda contra produção (grava cadastros).
 
 ## Fluxo
