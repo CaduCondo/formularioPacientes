@@ -129,7 +129,10 @@ When('eu entro na área do doutor', async ({ page }) => {
 When('eu tento entrar com a senha errada', async ({ page }) => { await page.goto('/doutor'); await page.getByLabel('Usuário').fill('outra-pessoa'); await page.getByLabel('Senha').fill('errada'); await botao(page, 'Entrar').click(); });
 Then('vejo o formulário de login', async ({ page }) => { await etapa(page, 'Área do doutor'); await expect(page.getByLabel('Senha')).toBeVisible(); });
 When('eu pesquiso esse paciente sem acento', async ({ page, ctx }) => {
+  // Espera a resposta desta pesquisa: a lista inicial também pode ter 1 paciente e seria trocada logo depois do clique.
+  const resposta = page.waitForResponse((r) => new URL(r.url()).searchParams.get('busca')?.startsWith('jose conceicao'));
   await page.getByLabel('Pesquisar paciente').fill(ctx.nome.replace('José Conceição', 'jose conceicao'));
+  await resposta;
   await expect(page.getByRole('status').first()).toHaveText('1 paciente');
 });
 When('eu pesquiso por {string}', async ({ page }, texto) => { await page.getByLabel('Pesquisar paciente').fill(texto); });

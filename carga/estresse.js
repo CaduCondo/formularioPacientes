@@ -4,6 +4,7 @@ import { doutor, resumir, visitante } from './comum.js';
 export { doutor, visitante };
 export function recuperacao() { visitante(); }
 export const options = {
+  noCookiesReset: true, // o k6 apaga os cookies a cada volta; o doutor entra só na primeira
   scenarios: {
     pico: { executor: 'ramping-vus', exec: 'visitante', stages: [{ duration: '20s', target: 100 }, { duration: '30s', target: 250 }, { duration: '10s', target: 0 }], gracefulRampDown: '10s' },
     recuperacao: { executor: 'constant-vus', exec: 'recuperacao', vus: 5, startTime: '75s', duration: '15s' },

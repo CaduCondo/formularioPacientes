@@ -2,6 +2,7 @@
 import { doutor, resumir, visitante } from './comum.js';
 export { doutor, visitante };
 export const options = {
+  noCookiesReset: true, // o k6 apaga os cookies a cada volta; o doutor entra só na primeira
   scenarios: {
     pacientes: { executor: 'constant-vus', vus: 5, duration: '30s', exec: 'visitante' },
     doutor: { executor: 'constant-vus', vus: 1, duration: '30s', exec: 'doutor' },
