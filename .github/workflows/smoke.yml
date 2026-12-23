@@ -1,8 +1,11 @@
 name: Smoke em produção
-# Quando a Vercel termina um deploy de produção, confere site, API e proteção da área do doutor.
+# Depois que o CI da main passa (nesse tempo a Vercel já publicou; ela não avisa o GitHub do deploy), confere site, API e proteção da área do doutor.
 # Só leitura: nenhum cadastro é gravado.
 on:
-  deployment_status:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -11,7 +14,7 @@ permissions:
 
 jobs:
   smoke:
-    if: github.event_name == 'workflow_dispatch' || (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production')
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -34,6 +37,7 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           EMAIL_PARA: ${{ secrets.EMAIL_PARA }}
           TITULO: Smoke em produção
+          PREFIXO: produção
           BRANCH: main
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

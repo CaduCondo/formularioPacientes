@@ -123,6 +123,8 @@ async function principal() {
   const unit = ler('resultado-unitarios.xml'); if (unit) resultados.push(...lerUnitarios(unit));
   const bdd = ler('resultado-bdd.json'); if (bdd) resultados.push(...lerBdd(JSON.parse(bdd)));
   for (const n of ['performance', 'carga', 'estresse']) { const t = ler(`resultado-${n}.json`); if (t) resultados.push(lerCarga(JSON.parse(t))); }
+  // Falha em produção tem issue própria: o CI passando não pode fechá-la.
+  if (process.env.PREFIXO) for (const t of resultados) t.tipo = `${process.env.PREFIXO}, ${t.tipo}`;
   const testes = juntar(resultados, JSON.parse(process.env.ETAPAS || '{}'));
   const x = { titulo: process.env.TITULO || 'CI', branch: process.env.BRANCH || '', sha: process.env.SHA || '', url: process.env.RUN_URL || '', fecharCorrigidas: process.env.FECHAR_CORRIGIDAS === 'true' };
   try { await cuidarDasIssues(testes, x); } catch (e) { console.log(`::warning::Issues: ${e.message}`); }
