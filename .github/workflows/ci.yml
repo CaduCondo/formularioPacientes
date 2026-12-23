@@ -1,0 +1,128 @@
+name: CI
+# Roda todos os testes, abre issue para cada falha e manda e-mail, dando certo ou errado (tools/ci/relatar.js).
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  unitarios:
+    name: Unitários
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: resultado-unitarios, path: resultado-unitarios.xml, if-no-files-found: ignore }
+
+  funcionais:
+    name: Sanity e funcionais (API, web, celular)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres: &postgres
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: teste }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      DATABASE_URL: postgres://postgres:teste@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Sanity (caminho principal; se falhar, nem segue)
+        run: npm run sanity
+      - name: Todos os cenários
+        run: npm run bdd
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: resultado-funcionais
+          path: |
+            resultado-bdd.json
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+
+  carga:
+    name: Performance, carga e estresse
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres: *postgres
+    env:
+      DATABASE_URL: postgres://postgres:teste@localhost:5432/postgres
+      PORT: 3100
+      SITE_URL: http://localhost:3100
+      LIMITE_CADASTROS: 10000000
+      ADMIN_USUARIO: doutor
+      ADMIN_SENHA: senha-so-para-testes
+      RESEND_API_KEY: teste
+      EMAIL_PARA: destino@exemplo.com
+      RESEND_URL: http://localhost:3101
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - uses: grafana/setup-k6-action@v1
+      - run: npm ci
+      - name: Ligar o servidor de teste
+        run: |
+          PORT=3101 node test/falsos.js &
+          node src/servidor.js > servidor.log 2>&1 &
+          curl -s --retry 20 --retry-connrefused --retry-delay 1 http://localhost:3100/api/saude
+      - run: npm run carga:performance
+      - run: npm run carga:carga
+        if: ${{ !cancelled() }}
+      - run: npm run carga:estresse
+        if: ${{ !cancelled() }}
+      - run: tail -50 servidor.log
+        if: failure()
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: resultado-carga, path: 'resultado-*.json', if-no-files-found: ignore }
+
+  relatorio:
+    name: Relatório, issues e e-mail
+    needs: [unitarios, funcionais, carga]
+    # PR de fork não recebe os segredos nem permissão para abrir issue
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with: { pattern: 'resultado-*', merge-multiple: true }
+      - run: node tools/ci/relatar.js
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_PARA: ${{ secrets.EMAIL_PARA }}
+          TITULO: CI
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FECHAR_CORRIGIDAS: ${{ github.ref == 'refs/heads/main' }}
+          ETAPAS: '{"unitários":"${{ needs.unitarios.result }}","funcionais":"${{ needs.funcionais.result }}","carga":"${{ needs.carga.result }}"}'

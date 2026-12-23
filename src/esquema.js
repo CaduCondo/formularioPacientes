@@ -1,0 +1,46 @@
+// Tabelas. Pode rodar várias vezes sem efeito. Mudança futura: acrescentar "alter table ... if not exists" no fim.
+// RLS ligado sem nenhuma política: só o dono (a aplicação) enxerga, mesmo se o banco tiver uma API pública na frente.
+export const ESQUEMA = `
+create table if not exists pacientes (
+  id uuid primary key default gen_random_uuid(),
+  token_hash text not null unique,
+  nome text not null,
+  email text not null,
+  telefone text not null,
+  busca text not null,
+  cadastro jsonb not null,
+  triagem jsonb,
+  triagem_pulada boolean not null default false,
+  criado_em timestamptz not null default now(),
+  finalizado_em timestamptz,
+  email_enviado_em timestamptz,
+  pagamento text not null default 'pendente' check (pagamento in ('pendente', 'pago')),
+  pago_em timestamptz,
+  pago_via text,
+  square_pedido text unique,
+  square_link text,
+  square_pagamento text
+);
+create index if not exists pacientes_criado on pacientes (criado_em desc);
+create table if not exists sessoes (
+  token_hash text primary key,
+  usuario text not null,
+  expira_em timestamptz not null
+);
+create table if not exists tentativas (
+  chave text not null,
+  em timestamptz not null default now()
+);
+create index if not exists tentativas_chave on tentativas (chave, em);
+create table if not exists acessos (
+  id bigint generated always as identity primary key,
+  usuario text not null,
+  paciente_id uuid not null,
+  acao text not null,
+  em timestamptz not null default now()
+);
+alter table pacientes enable row level security;
+alter table sessoes enable row level security;
+alter table tentativas enable row level security;
+alter table acessos enable row level security;
+`;

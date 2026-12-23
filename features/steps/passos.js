@@ -1,0 +1,150 @@
+import { expect } from '@playwright/test';
+import { createBdd, test as base } from 'playwright-bdd';
+import { CADASTRO, TRIAGEM, secoesVisiveis } from '../../public/formularios.js';
+import { assinaturaSquare } from '../../src/seguranca.js';
+import { CHAVE_WEBHOOK, SENHA, cadastro, triagem } from '../../test/massa.js';
+
+const FALSOS = `http://localhost:${Number(process.env.TEST_PORT || 3100) + 1}`;
+
+export const test = base.extend({
+  // Memória do cenário. Cada paciente tem nome próprio, para os cenários rodarem ao mesmo tempo.
+  ctx: async ({ page }, use, info) => {
+    const erros = [];
+    page.on('pageerror', (e) => erros.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') erros.push(m.text()); });
+    const marca = `${info.workerIndex}x${Math.random().toString(36).slice(2, 8).replace(/\d/g, 'k')}`;
+    await use({ erros, nome: `José Conceição ${marca}`, email: `${marca}@exemplo.com` });
+  },
+});
+const { Given, When, Then } = createBdd(test);
+const botao = (page, nome) => page.getByRole('button', { name: nome, exact: true });
+const etapa = (page, nome) => expect(page.getByRole('heading', { level: 1, name: nome, exact: true })).toBeVisible();
+
+// ---------- API ----------
+When('eu consulto a saúde do sistema', async ({ request, ctx }) => { ctx.r = await request.get('/api/saude'); });
+Then('a resposta é 200 e o banco está ligado', async ({ ctx }) => { expect(ctx.r.status()).toBe(200); expect((await ctx.r.json()).banco).toBe(true); });
+When('eu chamo {string} {string} sem login', async ({ request, ctx }, metodo, caminho) => { ctx.r = await request.fetch(caminho, { method: metodo }); });
+Then('a resposta é {int}', async ({ ctx }, status) => { expect(ctx.r.status()).toBe(status); });
+When('chega um aviso de pagamento sem assinatura válida', async ({ request, ctx }) => { ctx.r = await request.post('/api/square/aviso', { data: { type: 'payment.updated' }, headers: { 'x-square-hmacsha256-signature': 'falsa' } }); });
+When('eu abro o endereço {string} pela API', async ({ request, ctx }, caminho) => { ctx.r = await request.get(caminho); });
+Then('a página tem política de conteúdo e não aparece em buscadores', async ({ ctx }) => {
+  expect(ctx.r.status()).toBe(200);
+  expect(ctx.r.headers()['content-security-policy']).toContain("default-src 'none'");
+  expect(ctx.r.headers()['x-robots-tag']).toContain('noindex');
+});
+When('eu envio um cadastro sem e-mail', async ({ request, ctx }) => { ctx.r = await request.post('/api/cadastro', { data: { respostas: cadastro({ email: '' }) } }); });
+Then('a resposta é {int} e o erro está no campo {string}', async ({ ctx }, status, campo) => { expect(ctx.r.status()).toBe(status); expect(Object.keys((await ctx.r.json()).erros)).toEqual([campo]); });
+
+// ---------- Site ----------
+Given('(que )eu abro a página inicial', async ({ page, ctx }) => { ctx.erros.length = 0; await page.goto('/'); });
+When('eu abro a página {string}', async ({ page }, p) => { await page.goto(p); await expect(page.locator('h1')).toBeVisible(); });
+Then('vejo o serviço, as 5 etapas, os avisos, o valor {string} e o Dr. Benedito', async ({ page }, valor) => {
+  await etapa(page, 'Consultoria em pesquisa clínica');
+  await expect(page.locator('#etapas li')).toHaveCount(5);
+  await expect(page.locator('#transparencia h3')).toHaveCount(3);
+  await expect(page.locator('#investimento')).toContainText(valor);
+  await expect(page.getByRole('heading', { name: 'Dr. Benedito Amorim' })).toBeVisible();
+});
+Then('a página não tem erros no navegador', async ({ page, ctx }) => { await page.waitForLoadState('networkidle'); expect(ctx.erros).toEqual([]); });
+When('eu clico em {string}', async ({ page }, nome) => { await page.getByRole('link', { name: nome, exact: true }).first().click(); });
+Then('vejo a etapa {string}', async ({ page }, nome) => { await etapa(page, nome); });
+Then('não há rolagem lateral', async ({ page }) => { expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0); });
+
+// ---------- Cadastro ----------
+async function preencher(page, secao, r) {
+  for (const c of secao.campos) {
+    const v = r[c.id];
+    if (v === undefined) continue;
+    const campo = page.locator(`[data-campo="${c.id}"]`);
+    if (['unica', 'multipla', 'aceites', 'escala'].includes(c.tipo)) for (const o of [v].flat()) await campo.getByLabel(o, { exact: true }).check();
+    else if (c.tipo === 'lista') await campo.locator('select').selectOption(v);
+    else await campo.locator('input, textarea').first().fill(v);
+  }
+}
+Given('que eu abro o cadastro', async ({ page }) => { await page.goto('/cadastro'); await etapa(page, 'Termos do serviço'); });
+When('eu aceito os termos', async ({ page }) => { await preencher(page, CADASTRO.secoes[0], cadastro()); await botao(page, 'Continuar').click(); await etapa(page, 'Dados do paciente'); });
+When('eu preencho meus dados', async ({ page, ctx }) => {
+  await preencher(page, CADASTRO.secoes[1], cadastro({ nome: ctx.nome, email: ctx.email }));
+  await botao(page, 'Continuar').click();
+  await etapa(page, 'Pesquisa de interesse');
+});
+When('eu escolho o trial {string}', async ({ page }, trial) => { await page.getByLabel(trial, { exact: true }).check(); await botao(page, 'Salvar e continuar').click(); await etapa(page, 'Cadastro inicial salvo'); });
+When('eu começo a pré-triagem', async ({ page }) => { await botao(page, 'Preencher a pré-triagem').click(); await etapa(page, 'Dados pessoais'); });
+Then('meus dados já vêm preenchidos', async ({ page, ctx }) => {
+  await expect(page.getByLabel('Nome *', { exact: true })).toHaveValue('José');
+  await expect(page.getByLabel('Sobrenome *')).toHaveValue(ctx.nome.replace('José ', ''));
+  await expect(page.getByLabel('E-mail *')).toHaveValue(ctx.email);
+  await expect(page.getByLabel('Ano de nascimento *')).toHaveValue('1980');
+});
+When('eu completo a pré-triagem como {string}', async ({ page, ctx }, genero) => {
+  const { nome, sobrenome, email, ...r } = triagem({ genero });
+  const secoes = secoesVisiveis(TRIAGEM, r);
+  expect(secoes).toHaveLength(10); // 11 seções menos a de saúde sexual que não se aplica
+  for (const [i, s] of secoes.entries()) {
+    await etapa(page, s.titulo);
+    await preencher(page, s, r);
+    await botao(page, i === secoes.length - 1 ? 'Enviar respostas' : 'Continuar').click();
+  }
+  await etapa(page, 'Cadastro concluído');
+});
+Then('o e-mail com minhas respostas foi enviado', async ({ request, ctx }) => {
+  const emails = (await (await request.get(`${FALSOS}/recebidos`)).json()).filter((r) => r.url === '/emails' && r.corpo.reply_to === ctx.email);
+  expect(emails).toHaveLength(1);
+  expect(emails[0].corpo.html).toContain('Queda de bicicleta');
+});
+When('eu vou pagar', async ({ page }) => { await botao(page, 'Pagar com cartão').click(); });
+Then('chego à página de pagamento do Square', async ({ page, ctx }) => { await page.waitForURL(/\/pagar\//); ctx.pedido = `pedido-${page.url().split('/pagar/')[1]}`; });
+When('o Square confirma o pagamento', async ({ request, baseURL, ctx }) => {
+  const texto = JSON.stringify({ type: 'payment.updated', data: { object: { payment: { id: `pg-${ctx.pedido}`, order_id: ctx.pedido, status: 'COMPLETED', amount_money: { amount: 32000, currency: 'USD' } } } } });
+  const r = await request.post('/api/square/aviso', { data: Buffer.from(texto), headers: { 'content-type': 'application/json', 'x-square-hmacsha256-signature': assinaturaSquare(CHAVE_WEBHOOK, `${baseURL}/api/square/aviso`, texto) } });
+  expect(r.status()).toBe(200);
+});
+When('eu volto para o cadastro', async ({ page }) => { await page.goto('/cadastro'); });
+When('eu clico no botão {string}', async ({ page }, nome) => { await botao(page, nome).click(); });
+When('eu digito {string} no campo {string}', async ({ page }, texto, campo) => { await page.getByLabel(`${campo} *`, { exact: true }).fill(texto); });
+When('eu recarrego a página', async ({ page }) => { await page.waitForLoadState('networkidle'); await page.reload(); });
+Then('o campo {string} tem {string}', async ({ page }, campo, texto) => { await expect(page.getByLabel(`${campo} *`, { exact: true })).toHaveValue(texto); });
+Then('vejo o erro {string}', async ({ page }, texto) => { await expect(page.locator('.erro')).toHaveText(texto); });
+Then('vejo {int} campos com erro', async ({ page }, n) => { await expect(page.locator('.campo.com-erro')).toHaveCount(n); });
+Then('vejo {string}', async ({ page }, texto) => { await expect(page.getByText(texto).first()).toBeVisible(); });
+Then('vejo o aviso {string}', async ({ page }, texto) => { await expect(page.locator('.aviso')).toHaveText(texto); });
+
+// ---------- Doutor ----------
+async function criarPaciente(request, ctx, extra = {}) {
+  const r = await request.post('/api/cadastro', { data: { respostas: cadastro({ nome: ctx.nome, email: ctx.email, ...extra.cadastro }) } });
+  const { token } = await r.json();
+  const f = await request.put('/api/triagem', { data: { respostas: triagem(extra.triagem) }, headers: { 'x-cadastro': token } });
+  expect(f.status()).toBe(200);
+}
+const HTML = '<img src=x onerror="window.invadido=1">';
+Given('que existe um paciente com cadastro completo', async ({ request, ctx }) => { await criarPaciente(request, ctx); });
+Given('que existe um paciente com HTML nas respostas', async ({ request, ctx }) => { await criarPaciente(request, ctx, { cadastro: { cidade: HTML }, triagem: { lesao_causa: HTML } }); });
+When('eu entro na área do doutor', async ({ page }) => {
+  await page.goto('/doutor');
+  await page.getByLabel('Usuário').fill('doutor');
+  await page.getByLabel('Senha').fill(SENHA);
+  await botao(page, 'Entrar').click();
+  await etapa(page, 'Pacientes');
+});
+When('eu tento entrar com a senha errada', async ({ page }) => { await page.goto('/doutor'); await page.getByLabel('Usuário').fill('outra-pessoa'); await page.getByLabel('Senha').fill('errada'); await botao(page, 'Entrar').click(); });
+Then('vejo o formulário de login', async ({ page }) => { await etapa(page, 'Área do doutor'); await expect(page.getByLabel('Senha')).toBeVisible(); });
+When('eu pesquiso esse paciente sem acento', async ({ page, ctx }) => {
+  // Espera a resposta desta pesquisa: a lista inicial também pode ter 1 paciente e seria trocada logo depois do clique.
+  const resposta = page.waitForResponse((r) => new URL(r.url()).searchParams.get('busca')?.startsWith('jose conceicao'));
+  await page.getByLabel('Pesquisar paciente').fill(ctx.nome.replace('José Conceição', 'jose conceicao'));
+  await resposta;
+  await expect(page.getByRole('status').first()).toHaveText('1 paciente');
+});
+When('eu pesquiso por {string}', async ({ page }, texto) => { await page.getByLabel('Pesquisar paciente').fill(texto); });
+When('eu clico no paciente', async ({ page, ctx }) => { await page.getByRole('button', { name: ctx.nome }).click(); await expect(page.locator('.bloco').first()).toBeVisible(); });
+Then('vejo as respostas dos dois formulários', async ({ page }) => {
+  await expect(page.locator('.bloco')).toHaveCount(2);
+  await expect(page.locator('.bloco').first()).toContainText('Rua das Flores, 10');
+  await expect(page.locator('.bloco').last()).toContainText('Queda de bicicleta');
+});
+Then('o paciente aparece como {string}', async ({ page }, texto) => { await expect(page.locator('.linha .selo')).toHaveText(texto); });
+Then('o HTML aparece como texto e nada é executado', async ({ page }) => {
+  await expect(page.getByText(HTML).first()).toBeVisible();
+  expect(await page.evaluate(() => window.invadido)).toBeUndefined();
+  await expect(page.locator('.expandido img')).toHaveCount(0);
+});

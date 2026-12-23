@@ -1,0 +1,12 @@
+# Decisões
+
+- **Sem framework de tela.** HTML, CSS e JS puros, como no siteVendas: poucas páginas, carrega rápido e não precisa de build.
+- **Banco: Postgres na Neon**, escolha do CaDu em 23/12/2026. O código usa só `DATABASE_URL`, então qualquer Postgres serve. No computador e nos testes unitários usa PGlite; no CI, Postgres 17.
+- **Os dois formulários em sequência.** O formulário 2 é específico de lesão medular; quem não marcou "Lesão medular" pode terminar sem ele.
+- **Obrigatórios.** Formulário 1: os do Google Forms, menos "Complemento", porque nem todo endereço tem. Formulário 2: identificação e dados básicos da lesão; o resto é opcional, em especial as perguntas íntimas.
+- **Opções do formulário 2.** O documento original tinha campos livres. Viraram opções com um espaço para explicar melhor. Ele também avisa que não foi conferido com o REDCap original do Miami Project: vale o Dr. Benedito revisar.
+- **Altura em centímetros**, convertida para pés e polegadas na leitura.
+- **Formas de pagamento.** O PDF cita cartão de crédito e transferência; o Google Forms cita também débito e Zelle. O site usa a lista completa.
+- **Link do Square.** O link enviado é de um pedido único, já pago. A API cria um link por paciente, e o número do pedido liga o pagamento ao paciente.
+- **Login do doutor** vem de variáveis de ambiente, com sessão de 8 horas guardada no banco. Trocar a senha encerra as sessões.
+- **Rascunho do paciente** fica só na aba do navegador (`sessionStorage`).
