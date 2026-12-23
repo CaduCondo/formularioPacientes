@@ -9,6 +9,17 @@ export const OUTRO = 'Outro';
 export const LESAO_MEDULAR = 'Lesão medular';
 export const VALOR_CONSULTORIA = 'US$ 320,00';
 
+/** Formas de pagamento dos documentos da Brain Leap. O doutor liga e desliga cada uma no painel. */
+export const FORMAS_PAGAMENTO = [
+  { id: 'credito', nome: 'Cartão de crédito', cartao: true },
+  { id: 'debito', nome: 'Cartão de débito', cartao: true },
+  { id: 'zelle', nome: 'Zelle' },
+  { id: 'transferencia', nome: 'Transferência bancária (wire transfer)' },
+];
+/** Lista para o meio de uma frase: "cartão de crédito, Zelle ou transferência bancária". */
+export const fraseDasFormas = (ids) => new Intl.ListFormat('pt-BR', { type: 'disjunction' })
+  .format(FORMAS_PAGAMENTO.filter((f) => ids.includes(f.id)).map((f) => (f.id === 'zelle' ? f.nome : f.nome[0].toLowerCase() + f.nome.slice(1))));
+
 /** Pergunta de escolha única com espaço para explicar com as próprias palavras. */
 const escolha = (id, rotulo, opcoes = SIM_NAO, extra = {}) => ({ id, rotulo, tipo: 'unica', opcoes, detalhe: true, ...extra });
 const escala = (id, rotulo) => ({ id, rotulo, tipo: 'escala', min: 0, max: 6, se: { campo: 'dor', em: ['Sim'] } });

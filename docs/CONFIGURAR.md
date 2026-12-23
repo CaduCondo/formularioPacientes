@@ -16,7 +16,9 @@ Em https://vercel.com/d-uvo-enterprise/brainleap-cadastro/settings/environment-v
 | `ADMIN_USUARIO` | o usuário do doutor |
 | `ADMIN_SENHA` | uma senha com 12 caracteres ou mais |
 | `RESEND_API_KEY` | chave criada em https://resend.com/api-keys, permissão *Sending access* |
-| `EMAIL_PARA` | quem recebe os cadastros (vírgula separa vários) |
+| `EMAIL_PARA` | quem recebe os cadastros no começo (vírgula separa vários) |
+
+Depois, a lista de quem recebe é mudada no painel: **Área do doutor → Configurações**. Na primeira mudança, os endereços de `EMAIL_PARA` entram na lista e ela passa a valer no lugar da variável.
 
 O remetente é `noreply@duvoenterprise.com.br`, já verificado no Resend. Para usar o domínio da Brain Leap, verifique-o no Resend e crie `EMAIL_DE`.
 

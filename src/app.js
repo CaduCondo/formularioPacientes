@@ -1,8 +1,9 @@
 // Regras da API, sem depender de servidor: a Vercel (api/index.js) e o servidor local (src/servidor.js) chamam `tratar`.
-import { CADASTRO, TRIAGEM, validar } from '../public/formularios.js';
+import { CADASTRO, FORMAS_PAGAMENTO, TRIAGEM, erroDoCampo, validar } from '../public/formularios.js';
 import { config, senhaAceitavel, situacao } from './config.js';
 import { sql } from './banco.js';
 import { enviarCadastro } from './email.js';
+import { alternarForma, destinatarios, formasAtivas, incluirDestinatario, removerDestinatario } from './ajustes.js';
 import { avisoVerdadeiro, criarLink, pagamentoConcluido } from './square.js';
 import { hash, iguais, lerCookie, normalizar, novoToken } from './seguranca.js';
 
@@ -66,20 +67,26 @@ async function finalizar(req, p) {
   const [feito] = await sql('update pacientes set triagem = $2, triagem_pulada = $3, finalizado_em = now() where id = $1 and finalizado_em is null returning *',
     [p.id, triagem && JSON.stringify(triagem), pular]);
   if (feito) await mandarEmail(feito);
-  return ok(situacaoDoPaciente(feito || p, true));
+  return ok(await situacaoDoPaciente(feito || p, true));
 }
 
 async function mandarEmail(p) {
-  const foi = await enviarCadastro(p);
+  const foi = await enviarCadastro(p, await destinatarios());
   if (foi) await sql('update pacientes set email_enviado_em = now() where id = $1', [p.id]);
   return foi;
 }
 
-const situacaoDoPaciente = (p, finalizado = !!p.finalizado_em) => ({ finalizado, pagamento: p.pagamento, pagamentoOnline: situacao().pagamento });
+const temCartao = (ids) => FORMAS_PAGAMENTO.some((f) => f.cartao && ids.includes(f.id));
+
+async function situacaoDoPaciente(p, finalizado = !!p.finalizado_em) {
+  const formas = await formasAtivas();
+  return { finalizado, pagamento: p.pagamento, pagamentoOnline: situacao().pagamento && temCartao(formas), formas };
+}
 
 async function pagar(req, p) {
   if (!p.finalizado_em) return falha(409, 'Termine o cadastro antes de pagar.');
   if (p.pagamento === 'pago') return falha(409, 'Este cadastro já está pago.');
+  if (!temCartao(await formasAtivas())) return falha(409, 'O pagamento por cartão não está disponível. Fale conosco pelo WhatsApp.');
   if (p.square_link) return ok({ url: p.square_link });
   if (!situacao().pagamento) return falha(503, 'O pagamento on-line ainda não está disponível.');
   try {
@@ -168,18 +175,51 @@ async function reenviar(s, id) {
   return await mandarEmail(p) ? ok({ ok: true }) : falha(502, 'O e-mail não saiu. Confira a configuração do envio.');
 }
 
+// Configurações do painel. O e-mail vai no corpo, nunca no endereço, para não ficar em log.
+const configuracoes = async () => ({ emails: await destinatarios(), formas: await formasAtivas() });
+const emailDoCorpo = (req) => String(req.corpo?.email || '').trim().toLowerCase();
+
+async function incluirEmail(req, s) {
+  const email = emailDoCorpo(req);
+  const erro = erroDoCampo({ tipo: 'email', obrigatorio: true }, email);
+  if (erro) return falha(422, erro);
+  const problema = await incluirDestinatario(email);
+  if (problema) return falha(409, problema);
+  await registrar(s, null, `incluiu o destinatário ${email}`);
+  return ok(await configuracoes(), 201);
+}
+
+async function removerEmail(req, s) {
+  const email = emailDoCorpo(req);
+  const problema = await removerDestinatario(email);
+  if (problema) return falha(409, problema);
+  await registrar(s, null, `removeu o destinatário ${email}`);
+  return ok(await configuracoes());
+}
+
+async function mudarForma(req, s) {
+  const { id, ativa } = req.corpo || {};
+  if (!FORMAS_PAGAMENTO.some((f) => f.id === id) || typeof ativa !== 'boolean') return falha(422, 'Forma de pagamento inválida.');
+  const problema = await alternarForma(id, ativa);
+  if (problema) return falha(409, problema);
+  await registrar(s, null, `${ativa ? 'ligou' : 'desligou'} a forma de pagamento ${id}`);
+  return ok(await configuracoes());
+}
+
 async function saude() {
   let banco = true;
-  try { await sql('select 1'); } catch (e) { banco = false; console.error('Banco indisponível:', e.message); }
-  return ok({ ok: banco, banco, ...situacao() }, banco ? 200 : 503);
+  let para;
+  try { para = await destinatarios(); } catch (e) { banco = false; console.error('Banco indisponível:', e.message); }
+  return ok({ ok: banco, banco, ...situacao(para) }, banco ? 200 : 503);
 }
 
 // ---------- Rotas ----------
-const COM_PACIENTE = { 'GET /api/cadastro': (req, p) => ok(situacaoDoPaciente(p)), 'PUT /api/cadastro': corrigirCadastro, 'PUT /api/triagem': finalizar, 'POST /api/pagamento': pagar };
+const COM_PACIENTE = { 'GET /api/cadastro': async (req, p) => ok(await situacaoDoPaciente(p)), 'PUT /api/cadastro': corrigirCadastro, 'PUT /api/triagem': finalizar, 'POST /api/pagamento': pagar };
 
 async function rotear(req) {
   const rota = `${req.metodo} ${req.caminho}`;
   if (rota === 'GET /api/saude') return saude();
+  if (rota === 'GET /api/pagamentos') return ok({ formas: await formasAtivas() });
   if (rota === 'POST /api/cadastro') return criarCadastro(req);
   if (rota === 'POST /api/square/aviso') return avisoDoSquare(req);
   if (COM_PACIENTE[rota]) {
@@ -193,6 +233,10 @@ async function rotear(req) {
     if (rota === 'GET /api/doutor/eu') return ok({ usuario: s.usuario });
     if (rota === 'POST /api/doutor/sair') { await sql('delete from sessoes where token_hash = $1', [s.token_hash]); return ok({ ok: true }, 200, { 'set-cookie': cookie('', 0) }); }
     if (rota === 'GET /api/doutor/pacientes') return listar(req);
+    if (rota === 'GET /api/doutor/configuracoes') return ok(await configuracoes());
+    if (rota === 'POST /api/doutor/emails') return incluirEmail(req, s);
+    if (rota === 'DELETE /api/doutor/emails') return removerEmail(req, s);
+    if (rota === 'PUT /api/doutor/pagamentos') return mudarForma(req, s);
     const [, id, acao = ''] = req.caminho.match(/^\/api\/doutor\/pacientes\/([^/]+)(\/[a-z]+)?$/) || [];
     if (id && UUID.test(id)) {
       if (req.metodo === 'GET' && !acao) return abrir(s, id);

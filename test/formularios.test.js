@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CADASTRO, TRIAGEM, aproveitarCadastro, erroDoCampo, pesEPolegadas, resumo, secoesVisiveis, validar } from '../public/formularios.js';
+import { CADASTRO, TRIAGEM, aproveitarCadastro, erroDoCampo, pesEPolegadas, resumo, secoesVisiveis, validar, fraseDasFormas } from '../public/formularios.js';
 import { cadastro, triagem } from './massa.js';
 
 const erros = (form, r) => Object.keys(validar(form, r).erros);
@@ -67,3 +67,7 @@ test('cada pergunta tem identificador único e condição válida', () => {
   }
 });
 test('campo opcional vazio é aceito', () => assert.equal(erroDoCampo({ tipo: 'texto' }, ''), null));
+test('formas de pagamento viram frase', () => {
+  assert.equal(fraseDasFormas(['zelle']), 'Zelle');
+  assert.equal(fraseDasFormas(['transferencia', 'credito', 'zelle']), 'cartão de crédito, Zelle ou transferência bancária (wire transfer)');
+});

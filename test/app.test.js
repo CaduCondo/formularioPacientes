@@ -22,6 +22,7 @@ after(() => falsos.close());
 beforeEach(async () => {
   Object.assign(process.env, { SITE_URL: 'https://site.exemplo', ADMIN_USUARIO: 'doutor', ADMIN_SENHA: SENHA, RESEND_API_KEY: 'r', EMAIL_PARA: 'destino@exemplo.com', RESEND_URL: base, SQUARE_ACCESS_TOKEN: 's', SQUARE_LOCATION_ID: 'L', SQUARE_WEBHOOK_KEY: CHAVE_WEBHOOK, SQUARE_URL: base, LIMITE_CADASTROS: '1000' });
   await sql('delete from pacientes'); await sql('delete from tentativas'); await sql('delete from sessoes');
+  await sql('delete from destinatarios'); await sql('delete from formas_pagamento');
 });
 
 function chamar(rota, corpo, cabecalhos = {}, ip = '1.1.1.1') {
@@ -50,7 +51,7 @@ const avisar = (pedido, extra = {}, chave = CHAVE_WEBHOOK) => {
 test('jornada: cadastro, triagem, e-mail e situação', async () => {
   const antes = (await recebidos('/emails')).length;
   const { h, id } = await novo();
-  assert.deepEqual((await chamar('GET /api/cadastro', undefined, h)).corpo, { finalizado: true, pagamento: 'pendente', pagamentoOnline: true });
+  assert.deepEqual((await chamar('GET /api/cadastro', undefined, h)).corpo, { finalizado: true, pagamento: 'pendente', pagamentoOnline: true, formas: ['credito', 'debito', 'zelle', 'transferencia'] });
   const emails = (await recebidos('/emails')).slice(antes);
   assert.equal(emails.length, 1);
   assert.deepEqual(emails[0].corpo.to, ['destino@exemplo.com']);
@@ -101,7 +102,7 @@ test('limite de cadastros por endereço', async () => {
 
 test('sem entrar, a área do doutor responde 401 em tudo', async () => {
   const { id } = await novo();
-  for (const r of ['GET /api/doutor/eu', 'GET /api/doutor/pacientes', `GET /api/doutor/pacientes/${id}`, `PUT /api/doutor/pacientes/${id}/pagamento`, `POST /api/doutor/pacientes/${id}/email`]) {
+  for (const r of ['GET /api/doutor/eu', 'GET /api/doutor/configuracoes', 'POST /api/doutor/emails', 'DELETE /api/doutor/emails', 'PUT /api/doutor/pagamentos', 'GET /api/doutor/pacientes', `GET /api/doutor/pacientes/${id}`, `PUT /api/doutor/pacientes/${id}/pagamento`, `POST /api/doutor/pacientes/${id}/email`]) {
     assert.equal((await chamar(r)).status, 401, r);
     assert.equal((await chamar(r, undefined, { cookie: 'sessao=inventada' })).status, 401, r);
   }
@@ -200,6 +201,55 @@ test('sem Square configurado, avisa em vez de quebrar', async () => {
   const { h } = await novo();
   assert.equal((await chamar('GET /api/cadastro', undefined, h)).corpo.pagamentoOnline, false);
   assert.equal((await chamar('POST /api/pagamento', undefined, h)).status, 503);
+});
+test('destinatários: começa com EMAIL_PARA, inclui, remove e o e-mail segue a lista', async () => {
+  const s = await entrar();
+  const emails = async () => (await chamar('GET /api/doutor/configuracoes', undefined, s)).corpo.emails;
+  const incluir = (email) => chamar('POST /api/doutor/emails', { email }, s);
+  const remover = (email) => chamar('DELETE /api/doutor/emails', { email }, s);
+  assert.deepEqual(await emails(), ['destino@exemplo.com']);
+  assert.equal((await remover('destino@exemplo.com')).status, 409);
+  assert.equal((await incluir('  Segundo@Exemplo.com ')).status, 201);
+  assert.deepEqual(await emails(), ['destino@exemplo.com', 'segundo@exemplo.com']);
+  for (const [email, st] of [['segundo@exemplo.com', 409], ['sem-arroba', 422], ['', 422], ['a@b.com,c@d.com', 422]]) assert.equal((await incluir(email)).status, st, email);
+  await novo();
+  assert.deepEqual((await recebidos('/emails')).at(-1).corpo.to, ['destino@exemplo.com', 'segundo@exemplo.com']);
+  assert.equal((await remover('destino@exemplo.com')).status, 200);
+  assert.equal((await remover('ninguem@exemplo.com')).status, 409);
+  await novo();
+  assert.deepEqual((await recebidos('/emails')).at(-1).corpo.to, ['segundo@exemplo.com']);
+  assert.ok((await sql("select 1 from acessos where acao = 'removeu o destinatário destino@exemplo.com'")).length);
+});
+test('sem EMAIL_PARA, a lista do painel basta para enviar', async () => {
+  process.env.EMAIL_PARA = '';
+  const s = await entrar();
+  assert.equal((await chamar('GET /api/saude')).corpo.email, false);
+  await chamar('POST /api/doutor/emails', { email: 'painel@exemplo.com' }, s);
+  assert.equal((await chamar('GET /api/saude')).corpo.email, true);
+  await novo();
+  assert.deepEqual((await recebidos('/emails')).at(-1).corpo.to, ['painel@exemplo.com']);
+});
+test('a lista de destinatários para em 20', async () => {
+  const s = await entrar();
+  const st = [];
+  for (let i = 0; i < 20; i++) st.push((await chamar('POST /api/doutor/emails', { email: `p${i}@exemplo.com` }, s)).status);
+  assert.deepEqual(st, [...Array(19).fill(201), 409]);
+});
+test('formas de pagamento: desligar some para o paciente; sem cartão não há Square; fica ao menos uma', async () => {
+  const { h } = await novo();
+  const s = await entrar();
+  const mudar = (id, ativa) => chamar('PUT /api/doutor/pagamentos', { id, ativa }, s);
+  assert.equal((await mudar('credito', false)).status, 200);
+  assert.equal((await chamar('GET /api/cadastro', undefined, h)).corpo.pagamentoOnline, true);
+  assert.equal((await chamar('POST /api/pagamento', undefined, h)).status, 200);
+  await mudar('debito', false);
+  assert.deepEqual((await chamar('GET /api/pagamentos')).corpo, { formas: ['zelle', 'transferencia'] });
+  assert.equal((await chamar('GET /api/cadastro', undefined, h)).corpo.pagamentoOnline, false);
+  assert.equal((await chamar('POST /api/pagamento', undefined, h)).status, 409);
+  await mudar('zelle', false);
+  assert.equal((await mudar('transferencia', false)).status, 409);
+  assert.deepEqual((await mudar('credito', true)).corpo.formas, ['credito', 'transferencia']);
+  for (const [id, ativa] of [['pix', true], ['zelle', 'sim'], [undefined, true]]) assert.equal((await mudar(id, ativa)).status, 422);
 });
 test('saúde diz o que está ligado sem mostrar chaves', async () => {
   const { corpo } = await chamar('GET /api/saude');

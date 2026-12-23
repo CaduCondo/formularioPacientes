@@ -23,3 +23,9 @@ Funcionalidade: Uso no celular
     E eu completo a pré-triagem como "Feminino"
     Então vejo "Cadastro concluído"
     E não há rolagem lateral
+
+  Cenário: Configurações pelo celular
+    Quando eu entro na área do doutor
+    E eu clico no botão "Configurações"
+    Então vejo "Quem recebe os cadastros"
+    E não há rolagem lateral

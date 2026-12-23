@@ -15,6 +15,7 @@ Funcionalidade: API protegida
     Exemplos:
       | metodo | caminho                                                           |
       | GET    | /api/doutor/pacientes                                             |
+      | GET    | /api/doutor/configuracoes                                         |
       | GET    | /api/doutor/pacientes/00000000-0000-0000-0000-000000000000        |
 
   @smoke

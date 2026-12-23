@@ -33,3 +33,28 @@ Funcionalidade: Área do doutor
     E eu clico no botão "Sair"
     E eu recarrego a página
     Então vejo o formulário de login
+
+  @sanity
+  Cenário: Escolher quem recebe os cadastros
+    Quando eu entro na área do doutor
+    E eu clico no botão "Configurações"
+    E eu incluo um novo e-mail na lista
+    Então o e-mail aparece na lista
+    E o próximo cadastro também vai para esse e-mail
+    Quando eu removo esse e-mail
+    Então o e-mail não aparece mais na lista
+
+  Cenário: E-mail inválido não entra na lista
+    Quando eu entro na área do doutor
+    E eu clico no botão "Configurações"
+    E eu tento incluir "sem-arroba" na lista
+    Então vejo o aviso "Confira o e-mail. Exemplo: nome@exemplo.com"
+
+  @sanity
+  Cenário: Desligar uma forma de pagamento
+    Quando eu entro na área do doutor
+    E eu clico no botão "Configurações"
+    E eu desligo a forma de pagamento "Zelle"
+    Então a página inicial e os termos não citam "Zelle"
+    Quando eu volto às configurações e ligo a forma "Zelle"
+    Então a página inicial e os termos citam "Zelle"

@@ -1,4 +1,4 @@
-import { CADASTRO, TRIAGEM, LESAO_MEDULAR, VALOR_CONSULTORIA, aproveitarCadastro, camposVisiveis, pesEPolegadas, secoesVisiveis, validar } from '/formularios.js';
+import { CADASTRO, FORMAS_PAGAMENTO, TRIAGEM, LESAO_MEDULAR, VALOR_CONSULTORIA, aproveitarCadastro, camposVisiveis, fraseDasFormas, pesEPolegadas, secoesVisiveis, validar } from '/formularios.js';
 import { api, el } from '/tela.js';
 
 const ficha = document.getElementById('ficha');
@@ -70,6 +70,14 @@ function campo(c, r, erros, redesenhar) {
     erro && el('p', { classe: 'erro', id: `${id}-erro` }, erro));
 }
 
+// Se a consulta falhar, os termos citam todas as formas.
+const formasDoSite = api('GET', '/pagamentos').then((r) => (r.ok ? r.dados.formas : FORMAS_PAGAMENTO.map((f) => f.id)));
+function formasNosTermos() {
+  const s = el('span', {}, fraseDasFormas(FORMAS_PAGAMENTO.map((f) => f.id)));
+  formasDoSite.then((ids) => { s.textContent = fraseDasFormas(ids); });
+  return s;
+}
+
 const termos = () => el('div', { classe: 'termos' },
   el('h2', {}, 'Descrição do serviço'),
   el('p', {}, 'O serviço de consultoria em ensaios clínicos (Clinical Trial Consulting Service) oferecido pela Brain Leap Consulting LLC tem como objetivo conectar pacientes a centros de pesquisa clínica, identificando oportunidades de participação em estudos científicos relacionados à sua condição de saúde.'),
@@ -83,7 +91,7 @@ const termos = () => el('div', { classe: 'termos' },
   el('p', {}, 'A seleção dos participantes é de responsabilidade exclusiva das instituições de pesquisa e dos pesquisadores responsáveis por cada estudo, de acordo com os critérios de inclusão e exclusão de seus protocolos.'),
   el('p', {}, 'A Brain Leap Consulting LLC atua como prestadora de serviços de consultoria, não possuindo poder decisório sobre a seleção dos participantes nem garantindo acesso a tratamentos experimentais ou resultados terapêuticos.'),
   el('h2', {}, 'Investimento e formas de pagamento'),
-  el('p', {}, `O valor total do serviço, incluindo o atendimento inicial, a busca personalizada e o cadastramento do paciente, é de ${VALOR_CONSULTORIA} (trezentos e vinte dólares americanos) pelo período de 3 meses. O pagamento pode ser feito por cartão de crédito, cartão de débito, Zelle ou transferência bancária (wire transfer).`),
+  el('p', {}, `O valor total do serviço, incluindo o atendimento inicial, a busca personalizada e o cadastramento do paciente, é de ${VALOR_CONSULTORIA} (trezentos e vinte dólares americanos) pelo período de 3 meses. O pagamento pode ser feito por `, formasNosTermos(), '.'),
   el('p', {}, 'O valor refere-se exclusivamente à consultoria, e não à participação em ensaios clínicos, e independe de eventual aprovação, convocação ou inclusão do paciente em qualquer estudo.'),
   el('p', {}, el('a', { href: '/privacidade', target: '_blank' }, 'Ler a política de privacidade')));
 
@@ -185,6 +193,9 @@ async function telaFim(tentativa = 0) {
   const r = await chamar('GET', '/cadastro');
   if (r.status === 404) { estado = inicial(); guardar(); return desenhar(); }
   const pago = r.dados.pagamento === 'pago';
+  const online = r.dados.pagamentoOnline;
+  const combinar = fraseDasFormas((r.dados.formas || []).filter((id) => !online || !FORMAS_PAGAMENTO.find((f) => f.id === id)?.cartao));
+  const comoPagar = `Três meses de consultoria. ${online ? 'O cartão é pago na página segura do Square.' : ''}${combinar && (online ? ` Para ${combinar}, fale conosco.` : `Fale conosco pelo WhatsApp para combinar o pagamento por ${combinar}.`)}`;
   const aviso = el('div', { role: 'alert' });
   async function pagar(e) {
     e.target.disabled = true;
@@ -201,7 +212,7 @@ async function telaFim(tentativa = 0) {
       el('h2', {}, pago ? 'Pagamento confirmado' : 'Pagamento da consultoria'),
       pago ? el('p', {}, 'Recebemos seu pagamento. Obrigado!') : [
         el('p', { classe: 'preco' }, 'US$ 320'),
-        el('p', {}, r.dados.pagamentoOnline ? 'Três meses de consultoria. O cartão é pago na página segura do Square. Para Zelle ou transferência, fale conosco.' : 'Três meses de consultoria. Fale conosco pelo WhatsApp para combinar o pagamento por cartão, Zelle ou transferência.'),
+        el('p', {}, comoPagar),
         aviso,
         el('div', { classe: 'acoes' }, r.dados.pagamentoOnline && el('button', { classe: 'botao', type: 'button', onclick: pagar }, 'Pagar com cartão'),
           conversar(`botao${r.dados.pagamentoOnline ? ' claro' : ''}`, 'Falar no WhatsApp'))]),
