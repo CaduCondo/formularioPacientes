@@ -3,7 +3,7 @@ import { api, el } from '/tela.js';
 
 const tela = document.getElementById('tela');
 const sair = document.getElementById('sair');
-let doutor = false; // quem entrou é o doutor? A API também confere.
+let admin = false; // quem entrou é administrador? A API também confere.
 const dataHora = (d) => new Date(d).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 
 sair.addEventListener('click', async () => { await api('POST', '/doutor/sair'); telaEntrar(); });
@@ -15,9 +15,9 @@ async function chamar(metodo, caminho, corpo) {
   return r;
 }
 
-function telaEntrar(recado = '') {
+function telaEntrar(recado = '', bom = false) {
   sair.hidden = true;
-  const aviso = el('div', { role: 'alert' }, recado && el('p', { classe: 'aviso' }, recado));
+  const aviso = el('div', { role: 'alert' }, recado && el('p', { classe: bom ? 'feito' : 'aviso' }, recado));
   const usuario = el('input', { id: 'usuario', name: 'usuario', autocomplete: 'username', autocapitalize: 'none', required: true });
   const senha = el('input', { id: 'senha', name: 'senha', type: 'password', autocomplete: 'current-password', required: true });
   const botao = el('button', { classe: 'botao', type: 'submit' }, 'Entrar');
@@ -26,7 +26,7 @@ function telaEntrar(recado = '') {
     botao.disabled = true;
     const r = await api('POST', '/doutor/entrar', { usuario: usuario.value, senha: senha.value });
     botao.disabled = false;
-    if (r.ok) { doutor = r.dados.doutor; return telaPacientes(); }
+    if (r.ok) { admin = r.dados.admin; return telaPacientes(); }
     aviso.replaceChildren(el('p', { classe: 'aviso' }, r.dados.erro));
     senha.value = ''; senha.focus();
   }
@@ -36,8 +36,51 @@ function telaEntrar(recado = '') {
     el('div', { classe: 'campos' },
       el('div', { classe: 'campo' }, el('label', { for: 'usuario' }, 'Usuário'), usuario),
       el('div', { classe: 'campo' }, el('label', { for: 'senha' }, 'Senha'), senha)),
-    el('div', { classe: 'navegar' }, botao)));
+    el('div', { classe: 'navegar' }, el('button', { classe: 'botao claro', type: 'button', onclick: telaEsqueci }, 'Esqueci minha senha'), botao)));
   usuario.focus();
+}
+
+/** Tela de um campo só, usada para pedir o link e para criar a senha nova. */
+function telaSenha({ titulo, explica, campo, rotulo, botao: texto, enviar, voltar = true }) {
+  sair.hidden = true;
+  const aviso = el('div', { role: 'alert' });
+  const botao = el('button', { classe: 'botao', type: 'submit' }, texto);
+  tela.className = 'entrar';
+  tela.replaceChildren(el('form', { classe: 'papel', novalidate: true, onsubmit: async (e) => {
+    e.preventDefault();
+    botao.disabled = true;
+    const r = await enviar(campo.value);
+    botao.disabled = false;
+    if (r && !r.ok) { aviso.replaceChildren(el('p', { classe: 'aviso' }, r.dados.erro)); campo.focus(); }
+  } },
+  el('h1', {}, titulo), el('p', { classe: 'explica' }, explica), aviso,
+  el('div', { classe: 'campos' }, el('div', { classe: 'campo' }, el('label', { for: campo.id }, rotulo), campo)),
+  el('div', { classe: 'navegar' }, voltar && el('button', { classe: 'botao claro', type: 'button', onclick: () => telaEntrar() }, 'Voltar'), botao)));
+  campo.focus();
+}
+
+function telaEsqueci() {
+  telaSenha({
+    titulo: 'Esqueci minha senha', explica: 'Digite seu usuário ou o e-mail do seu acesso. Mandamos um link para você criar uma senha nova.',
+    campo: el('input', { id: 'quem', autocomplete: 'username', autocapitalize: 'none', maxlength: 160 }), rotulo: 'Usuário ou e-mail', botao: 'Enviar link',
+    enviar: async (quem) => {
+      const r = await api('POST', '/doutor/esqueci', { quem });
+      if (r.ok) telaEntrar('Se esse acesso existir e tiver e-mail, o link chega em alguns minutos e vale por 1 hora. Se não chegar, fale com um administrador.', true);
+      return r;
+    },
+  });
+}
+
+function telaSenhaNova(token) {
+  telaSenha({
+    titulo: 'Criar senha nova', explica: 'Depois de salvar, entre com o seu usuário e a senha nova.',
+    campo: el('input', { id: 'senha-nova', type: 'password', autocomplete: 'new-password', maxlength: 200 }), rotulo: 'Senha nova (12 caracteres ou mais)', botao: 'Salvar senha', voltar: false,
+    enviar: async (senha) => {
+      const r = await api('POST', '/doutor/senha', { token, senha });
+      if (r.ok) telaEntrar('Senha criada. Entre com ela.', true);
+      return r;
+    },
+  });
 }
 
 const selo = (p) => (p.pagamento === 'pago' ? el('span', { classe: 'selo pago' }, 'Pago')
@@ -76,7 +119,7 @@ function detalhes(p, atualizarSelo) {
     recado.textContent = r.ok ? 'E-mail enviado.' : r.dados.erro;
   } }, p.email_enviado_em ? 'Reenviar e-mail' : 'Enviar e-mail');
   return [
-    el('div', { classe: 'barra' }, recado, doutor && marcar, p.finalizado_em && reenviar, el('button', { classe: 'botao claro pequeno', type: 'button', onclick: () => window.print() }, 'Imprimir')),
+    el('div', { classe: 'barra' }, recado, admin && marcar, p.finalizado_em && reenviar, el('button', { classe: 'botao claro pequeno', type: 'button', onclick: () => window.print() }, 'Imprimir')),
     formulario(`Formulário 1: ${CADASTRO.titulo}`, CADASTRO, p.cadastro),
     p.triagem ? formulario(`Formulário 2: ${TRIAGEM.titulo}`, TRIAGEM, p.triagem)
       : el('div', { classe: 'bloco' }, el('h2', {}, `Formulário 2: ${TRIAGEM.titulo}`), el('p', {}, p.triagem_pulada ? 'O paciente informou que não se aplica.' : 'Ainda não preenchido.')),
@@ -129,7 +172,7 @@ function telaPacientes() {
   busca.addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(carregar, 250); });
   filtro.addEventListener('change', () => carregar());
   tela.className = 'painel';
-  tela.replaceChildren(el('div', { classe: 'painel-topo' }, el('h1', {}, 'Pacientes'), contagem, doutor && el('button', { classe: 'botao claro pequeno', type: 'button', onclick: telaConfiguracoes }, 'Configurações')), el('div', { classe: 'filtros' }, busca, filtro), lista, paginas);
+  tela.replaceChildren(el('div', { classe: 'painel-topo' }, el('h1', {}, 'Pacientes'), contagem, admin && el('button', { classe: 'botao claro pequeno', type: 'button', onclick: telaConfiguracoes }, 'Configurações')), el('div', { classe: 'filtros' }, busca, filtro), lista, paginas);
   carregar();
 }
 
@@ -183,6 +226,9 @@ async function telaConfiguracoes() {
   const [nome, dNome] = campoTexto('u-nome', 'Nome', { autocapitalize: 'words' });
   const [login, dLogin] = campoTexto('u-usuario', 'Usuário para entrar', { maxlength: 40 });
   const [senha, dSenha] = campoTexto('u-senha', 'Senha (12 caracteres ou mais)', { type: 'password', autocomplete: 'new-password', maxlength: 200 });
+  const [email, dEmail] = campoTexto('u-email', 'E-mail da pessoa', { type: 'email', maxlength: 160 });
+  const tipo = el('select', { id: 'u-tipo' }, el('option', { value: '' }, 'Só cadastros'), el('option', { value: 'admin' }, 'Administrador'));
+  const dTipo = el('div', { classe: 'campo' }, el('label', { for: 'u-tipo' }, 'Tipo de acesso'), tipo);
   const criar = el('button', { classe: 'botao', type: 'submit' }, 'Criar acesso');
   const pessoas = el('ul', { classe: 'emails', 'aria-label': 'Usuários do painel' });
   /** Chama, mostra o resultado e devolve se deu certo. */
@@ -198,14 +244,14 @@ async function telaConfiguracoes() {
       const nova = el('input', { type: 'password', autocomplete: 'new-password', maxlength: 200, 'aria-label': `Nova senha de ${u.nome}`, placeholder: 'Nova senha' });
       const formulario = el('form', { classe: 'nova-senha', novalidate: true, onsubmit: (e) => { e.preventDefault(); mudar('PUT', `/usuarios/${u.id}`, { senha: nova.value }, `Senha de ${u.nome} trocada.`); } },
         nova, el('button', { classe: 'botao pequeno', type: 'submit' }, 'Salvar'));
-      return el('li', {}, el('span', { classe: 'pessoa' }, el('strong', {}, u.nome), el('small', {}, u.usuario)), trocar,
+      return el('li', {}, el('span', { classe: 'pessoa' }, el('strong', {}, u.nome), el('small', {}, [u.usuario, u.email || 'sem e-mail', u.admin && 'administrador'].filter(Boolean).join(', '))), trocar,
         el('button', { classe: 'botao claro pequeno', type: 'button', 'aria-label': `Remover ${u.nome}`, onclick: () => mudar('DELETE', `/usuarios/${u.id}`, undefined, `${u.nome} não entra mais no painel.`) }, 'Remover'));
-    }) : [el('li', { classe: 'vazio' }, 'Só o doutor entra no painel.')]));
+    }) : [el('li', { classe: 'vazio' }, 'Por enquanto, só o acesso principal entra no painel.')]));
   }
   async function criarAcesso(e) {
     e.preventDefault();
     criar.disabled = true;
-    if (await mudar('POST', '/usuarios', { nome: nome.value, usuario: login.value, senha: senha.value }, `Acesso de ${nome.value.trim()} criado.`)) for (const c of [nome, login, senha]) c.value = '';
+    if (await mudar('POST', '/usuarios', { nome: nome.value, usuario: login.value, email: email.value, senha: senha.value, admin: tipo.value === 'admin' }, `Acesso de ${nome.value.trim()} criado.`)) for (const c of [nome, login, email, senha, tipo]) c.value = '';
     criar.disabled = false;
   }
 
@@ -218,8 +264,8 @@ async function telaConfiguracoes() {
         el('p', { classe: 'explica' }, 'Cada cadastro concluído vai para todos desta lista, com as respostas de saúde. Inclua só quem pode ver esses dados.'),
         el('form', { classe: 'incluir', novalidate: true, onsubmit: incluirEmail }, el('label', { for: 'novo-email' }, 'Enviar e-mail para'), campo, incluir), lista),
       el('section', { classe: 'bloco' }, el('h2', {}, 'Quem entra no painel'),
-        el('p', { classe: 'explica' }, 'Para a secretária, por exemplo. A pessoa pesquisa e lê os cadastros, imprime e reenvia o e-mail. Só o doutor marca pagamento e abre as configurações.'),
-        el('form', { classe: 'novo-usuario', novalidate: true, onsubmit: criarAcesso }, dNome, dLogin, dSenha, criar), pessoas),
+        el('p', { classe: 'explica' }, 'Quem tem acesso só aos cadastros, como a secretária, pesquisa, lê, imprime e reenvia o e-mail. Administrador também marca pagamento e abre estas configurações. O e-mail serve para a pessoa criar uma senha nova quando esquecer.'),
+        el('form', { classe: 'novo-usuario', novalidate: true, onsubmit: criarAcesso }, dNome, dLogin, dEmail, dSenha, dTipo, criar), pessoas),
       el('section', { classe: 'bloco' }, el('h2', {}, 'Formas de pagamento'),
         el('p', { classe: 'explica' }, 'As ligadas aparecem na página inicial, nos termos e no fim do cadastro. O botão de pagar com cartão some quando crédito e débito estão desligados.'),
         el('div', { classe: 'chaves' }, FORMAS_PAGAMENTO.map((f) => chave(f, r.dados.formas))))]));
@@ -228,5 +274,11 @@ async function telaConfiguracoes() {
   window.scrollTo(0, 0);
 }
 
-const eu = await api('GET', '/doutor/eu');
-if (eu.ok) { doutor = eu.dados.doutor; telaPacientes(); } else telaEntrar(eu.status === 401 ? '' : eu.dados.erro);
+const link = window.location.hash.match(/^#senha=([\w-]+)$/)?.[1];
+if (link) {
+  window.history.replaceState(null, '', window.location.pathname); // o link não fica no histórico
+  telaSenhaNova(link);
+} else {
+  const eu = await api('GET', '/doutor/eu');
+  if (eu.ok) { admin = eu.dados.admin; telaPacientes(); } else telaEntrar(eu.status === 401 ? '' : eu.dados.erro);
+}

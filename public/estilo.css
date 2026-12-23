@@ -1,7 +1,7 @@
 @font-face { font-family: Figtree; src: url(/fontes/figtree.woff2) format('woff2'); font-weight: 300 900; font-display: swap; }
 :root {
-  --marinho: #101c40; --marinho-2: #1c2c5c; --magenta: #951f63; --magenta-escuro: #7a1650; --rosa: #f3a6cf;
-  --nevoa: #eaf2f6; --linha: #d3dde6; --texto: #1d2742; --suave: #55607a; --erro: #b3261e; --ok: #146c43;
+  --marinho: #101d40; --marinho-2: #1c2c5c; --magenta: #98236d; --magenta-escuro: #7c1a58; --rosa: #f3a6cf;
+  --nevoa: #edf4f8; --linha: #d3dde6; --texto: #1d2742; --suave: #55607a; --erro: #b3261e; --ok: #146c43;
   --raio: 10px; --largura: 1120px;
 }
 * { box-sizing: border-box; }
@@ -168,7 +168,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid #4c7fd9; outline-
 .respostas { margin: 0; } .respostas div { display: grid; grid-template-columns: 1fr 1.1fr; gap: 4px 24px; padding: 10px 0; border-top: 1px solid #e6ecf1; }
 .respostas dt { color: var(--suave); } .respostas dd { margin: 0; color: var(--marinho); font-weight: 500; white-space: pre-line; overflow-wrap: anywhere; }
 .respostas .nada { font-weight: 400; color: #6a7489; }
-section.bloco { padding: 28px; } .avisos { position: sticky; top: 80px; z-index: 5; } .avisos .aviso, .feito:not(:empty) { margin-top: 12px; box-shadow: 0 4px 16px #101c4026; } .feito:not(:empty) { background: #d9f2e4; color: #0d4f30; border-radius: 8px; padding: 12px 16px; font-weight: 500; }
+section.bloco { padding: 28px; } .avisos { position: sticky; top: 80px; z-index: 5; } .avisos .aviso, .feito:not(:empty) { margin-top: 12px; box-shadow: 0 4px 16px #101d4026; } .feito:not(:empty) { background: #d9f2e4; color: #0d4f30; border-radius: 8px; padding: 12px 16px; font-weight: 500; }
 .bloco .explica { margin-top: 8px; color: var(--suave); } .painel h1:focus { outline: none; }
 .incluir { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin-top: 20px; } .incluir label { grid-column: 1 / -1; font-weight: 600; color: var(--marinho); }
 .emails { list-style: none; margin: 20px 0 0; padding: 0; } .emails li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--linha); overflow-wrap: anywhere; } .emails .vazio { padding: 20px 0; }

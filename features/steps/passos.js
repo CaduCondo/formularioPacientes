@@ -184,6 +184,7 @@ async function preencherLogin(page, usuario, senha) { await page.getByLabel('Usu
 When('eu crio o acesso da secretária', async ({ page, ctx }) => {
   await page.getByLabel('Nome', { exact: true }).fill(`Rita ${loginDaSecretaria(ctx)}`);
   await page.getByLabel('Usuário para entrar').fill(loginDaSecretaria(ctx));
+  await page.getByLabel('E-mail da pessoa').fill(ctx.email);
   await page.getByLabel('Senha (12 caracteres ou mais)').fill(SENHA);
   await botao(page, 'Criar acesso').click();
   await expect(page.getByRole('list', { name: 'Usuários do painel' })).toContainText(loginDaSecretaria(ctx));
@@ -195,3 +196,14 @@ When('eu removo o acesso da secretária', async ({ page, ctx }) => {
 When('a secretária entra na área do doutor', async ({ page, ctx }) => { await etapa(page, 'Área do doutor'); await preencherLogin(page, loginDaSecretaria(ctx), SENHA); await etapa(page, 'Pacientes'); });
 When('a secretária tenta entrar', async ({ page, ctx }) => { await etapa(page, 'Área do doutor'); await preencherLogin(page, loginDaSecretaria(ctx), SENHA); });
 Then('não vejo os botões {string} e {string}', async ({ page }, a, b) => { for (const nome of [a, b]) await expect(botao(page, nome)).toHaveCount(0); });
+When('a secretária pede uma senha nova', async ({ page, ctx }) => { await botao(page, 'Esqueci minha senha').click(); await page.getByLabel('Usuário ou e-mail').fill(ctx.email); await botao(page, 'Enviar link').click(); });
+When('a secretária abre o link do e-mail e cria a senha {string}', async ({ page, request, ctx }, senha) => {
+  const email = (await (await request.get(`${FALSOS}/recebidos`)).json()).find((r) => r.url === '/emails' && r.corpo.to.includes(ctx.email));
+  await page.goto('/');
+  await page.goto(email.corpo.text.match(/https?:\S+#senha=\S+/)[0]);
+  await etapa(page, 'Criar senha nova');
+  expect(page.url()).not.toContain('senha=');
+  await page.getByLabel('Senha nova (12 caracteres ou mais)').fill(senha);
+  await botao(page, 'Salvar senha').click();
+});
+Then('a secretária entra com a senha {string}', async ({ page, ctx }, senha) => { await preencherLogin(page, loginDaSecretaria(ctx), senha); await etapa(page, 'Pacientes'); });

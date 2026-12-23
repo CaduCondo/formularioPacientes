@@ -69,7 +69,7 @@ export function montarEmail(testes, x) {
 <tr><td style="padding:8px 28px 28px">${tabela(['Tipo', 'Passaram', 'Resultado'], tipos)}
 ${cargas.length ? tabela(['Teste', 'Usuários', 'Pedidos', 'Vazão', '95% até', 'Erros'], cargas) : ''}
 ${falhas.length ? tabela(['O que falhou', 'Issue'], falhas.map((f) => [`<b>${esc(f.nome)}</b><br>${esc((f.erro || '').split('\n')[0].slice(0, 200))}`, f.issue ? `<a href="${esc(f.issue.url)}">#${f.issue.numero}</a>` : ''])) : ''}
-<p style="padding-top:20px;${F}"><a href="${esc(x.url)}" style="background:#951f63;color:#fff;text-decoration:none;padding:11px 20px;border-radius:8px;font-size:14px;font-weight:600">Ver a execução</a></p></td></tr></table></body></html>`;
+<p style="padding-top:20px;${F}"><a href="${esc(x.url)}" style="background:#98236d;color:#fff;text-decoration:none;padding:11px 20px;border-radius:8px;font-size:14px;font-weight:600">Ver a execução</a></p></td></tr></table></body></html>`;
   return { assunto: `${ok ? '✅' : '❌'} formularioPacientes: ${x.titulo} ${ok ? 'passou' : 'falhou'} (${x.branch})`, html };
 }
 

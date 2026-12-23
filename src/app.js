@@ -4,7 +4,7 @@ import { config, senhaAceitavel, situacao } from './config.js';
 import { sql } from './banco.js';
 import { enviarCadastro } from './email.js';
 import { alternarForma, destinatarios, formasAtivas, incluirDestinatario, removerDestinatario } from './ajustes.js';
-import { criarUsuario, listarUsuarios, removerUsuario, trocarSenha } from './usuarios.js';
+import { criarUsuario, listarUsuarios, pedirSenhaNova, removerUsuario, trocarSenha, usarLink } from './usuarios.js';
 import { avisoVerdadeiro, criarLink, pagamentoConcluido } from './square.js';
 import { hash, iguais, lerCookie, normalizar, novoToken, senhaConfere } from './seguranca.js';
 
@@ -134,20 +134,40 @@ async function entrar(req) {
   if (pessoa) {
     // Só grava se a senha ainda é a que foi conferida: troca no meio do caminho não deixa sessão antiga.
     await sql("insert into sessoes (token_hash, usuario, usuario_id, expira_em) select $1, usuario, id, now() + $2 * interval '1 hour' from usuarios where id = $3 and senha_hash = $4", [hash(token), HORAS_SESSAO, pessoa.id, pessoa.senha_hash]);
-    return ok(quemE({ usuario: pessoa.usuario, usuario_id: pessoa.id }), 200, { 'set-cookie': cookie(token, HORAS_SESSAO * 3600) });
+    return ok(quemE({ usuario: pessoa.usuario, usuario_id: pessoa.id, admin: pessoa.admin }), 200, { 'set-cookie': cookie(token, HORAS_SESSAO * 3600) });
   }
   // A sessão do doutor guarda a marca da senha: trocou a senha, as sessões antigas deixam de valer.
   await sql("insert into sessoes (token_hash, usuario, expira_em) values ($1, $2, now() + $3 * interval '1 hour')", [hash(token + admin.senha), admin.usuario, HORAS_SESSAO]);
   return ok(quemE({ usuario: admin.usuario }), 200, { 'set-cookie': cookie(token, HORAS_SESSAO * 3600) });
 }
 
-/** Só o login do doutor (o da Vercel) mexe em pagamentos, configurações e usuários. */
-const quemE = (s) => ({ usuario: s.usuario, doutor: !s.usuario_id });
+async function esqueciSenha(req) {
+  const quem = String(req.corpo?.quem || '').trim().toLowerCase().slice(0, 160);
+  if (!quem) return falha(422, 'Digite seu usuário ou e-mail.');
+  const chaves = [`senha:${hash(quem)}`, `senha-ip:${hash(req.ip)}`];
+  if (await quantas(chaves[0], 60) >= 3 || await quantas(chaves[1], 60) >= 10) return falha(429, 'Muitos pedidos. Espere uma hora ou fale com um administrador.');
+  await anotar(...chaves);
+  await pedirSenhaNova(quem);
+  return ok({ ok: true }); // igual exista ou não: a tela não revela quem tem acesso
+}
+
+async function senhaNova(req) {
+  const chave = `senha-link:${hash(req.ip)}`;
+  if (await quantas(chave, 15) >= 20) return falha(429, 'Muitas tentativas. Espere 15 minutos e tente de novo.');
+  const r = await usarLink(req.corpo?.token, req.corpo?.senha);
+  if (r.erro) { await anotar(chave); return falha(422, r.erro); }
+  await registrar({ usuario: r.usuario }, null, 'criou senha nova pelo link');
+  return ok({ ok: true });
+}
+
+/** Administra quem entrou com o login da Vercel ou com um usuário marcado como administrador. */
+const administra = (s) => !s.usuario_id || s.admin === true;
+const quemE = (s) => ({ usuario: s.usuario, admin: administra(s) });
 
 async function sessao(req) {
   const t = lerCookie(req.cabecalhos.cookie, COOKIE);
   if (!t) return null;
-  return (await sql('select * from sessoes where expira_em > now() and ((token_hash = $1 and usuario_id is null) or (token_hash = $2 and usuario_id is not null))', [hash(t + config().admin.senha), hash(t)]))[0] || null;
+  return (await sql('select s.*, u.admin from sessoes s left join usuarios u on u.id = s.usuario_id where expira_em > now() and ((token_hash = $1 and usuario_id is null) or (token_hash = $2 and usuario_id is not null))', [hash(t + config().admin.senha), hash(t)]))[0] || null;
 }
 
 const registrar = (s, id, acao) => sql('insert into acessos (usuario, paciente_id, acao) values ($1, $2, $3)', [s.usuario, id, acao]);
@@ -176,8 +196,8 @@ async function abrir(s, id) {
 async function marcarPagamento(req, s, id) {
   const novo = req.corpo?.pagamento;
   if (!['pago', 'pendente'].includes(novo)) return falha(422, 'Situação inválida.');
-  const [p] = await sql(`update pacientes set pagamento = $2::text, pago_em = case when $2::text = 'pago' then now() end, pago_via = case when $2::text = 'pago' then 'Marcado pelo doutor' end
-    where id = $1 returning pagamento, pago_em, pago_via`, [id, novo]);
+  const [p] = await sql(`update pacientes set pagamento = $2::text, pago_em = case when $2::text = 'pago' then now() end, pago_via = case when $2::text = 'pago' then $3 end
+    where id = $1 returning pagamento, pago_em, pago_via`, [id, novo, s.usuario_id ? `Marcado por ${s.usuario}` : 'Marcado pelo doutor']);
   if (!p) return falha(404, 'Paciente não encontrado.');
   await registrar(s, id, `marcou ${novo}`);
   return ok(p);
@@ -258,6 +278,8 @@ async function rotear(req) {
     return p ? COM_PACIENTE[rota](req, p) : falha(404, 'Cadastro não encontrado. Comece de novo.');
   }
   if (rota === 'POST /api/doutor/entrar') return entrar(req);
+  if (rota === 'POST /api/doutor/esqueci') return esqueciSenha(req);
+  if (rota === 'POST /api/doutor/senha') return senhaNova(req);
   if (req.caminho.startsWith('/api/doutor/')) {
     const s = await sessao(req);
     if (!s) return falha(401, 'Entre para continuar.');
@@ -269,8 +291,8 @@ async function rotear(req) {
       if (req.metodo === 'GET' && !acao) return abrir(s, id);
       if (req.metodo === 'POST' && acao === '/email') return reenviar(s, id);
     }
-    // Daqui para baixo, só o doutor.
-    if (s.usuario_id) return falha(403, 'Só o doutor pode fazer isso.');
+    // Daqui para baixo, só administrador.
+    if (!administra(s)) return falha(403, 'Só um administrador pode fazer isso.');
     if (id && UUID.test(id) && req.metodo === 'PUT' && acao === '/pagamento') return marcarPagamento(req, s, id);
     if (rota === 'GET /api/doutor/configuracoes') return ok(await configuracoes());
     if (rota === 'POST /api/doutor/emails') return incluirEmail(req, s);

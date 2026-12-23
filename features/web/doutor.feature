@@ -80,3 +80,15 @@ Funcionalidade: Área do doutor
     E eu clico no botão "Sair"
     E a secretária tenta entrar
     Então vejo o aviso "Usuário ou senha incorretos."
+
+  @sanity
+  Cenário: Esqueci minha senha
+    Quando eu entro na área do doutor
+    E eu clico no botão "Configurações"
+    E eu crio o acesso da secretária
+    E eu clico no botão "Sair"
+    E a secretária pede uma senha nova
+    Então vejo "Se esse acesso existir"
+    Quando a secretária abre o link do e-mail e cria a senha "outra-senha-de-teste"
+    Então vejo "Senha criada. Entre com ela."
+    E a secretária entra com a senha "outra-senha-de-teste"
