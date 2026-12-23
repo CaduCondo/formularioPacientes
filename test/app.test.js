@@ -1,0 +1,208 @@
+// A API inteira contra um Postgres de verdade em memória (PGlite), com Resend e Square de mentira.
+import test, { after, before, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { PGlite } from '@electric-sql/pglite';
+import { usarBanco, sql } from '../src/banco.js';
+import { tratar } from '../src/app.js';
+import { assinaturaSquare } from '../src/seguranca.js';
+import { criarFalsos } from './falsos.js';
+import { CHAVE_WEBHOOK, SENHA, cadastro, triagem } from './massa.js';
+
+const falsos = criarFalsos();
+let base;
+const recebidos = async (url) => (await (await fetch(`${base}/recebidos`)).json()).filter((r) => r.url === url);
+const LINKS = '/v2/online-checkout/payment-links';
+
+before(async () => {
+  await new Promise((r) => falsos.listen(0, r));
+  base = `http://localhost:${falsos.address().port}`;
+  usarBanco(new PGlite());
+});
+after(() => falsos.close());
+beforeEach(async () => {
+  Object.assign(process.env, { SITE_URL: 'https://site.exemplo', ADMIN_USUARIO: 'doutor', ADMIN_SENHA: SENHA, RESEND_API_KEY: 'r', EMAIL_PARA: 'destino@exemplo.com', RESEND_URL: base, SQUARE_ACCESS_TOKEN: 's', SQUARE_LOCATION_ID: 'L', SQUARE_WEBHOOK_KEY: CHAVE_WEBHOOK, SQUARE_URL: base, LIMITE_CADASTROS: '1000' });
+  await sql('delete from pacientes'); await sql('delete from tentativas'); await sql('delete from sessoes');
+});
+
+function chamar(rota, corpo, cabecalhos = {}, ip = '1.1.1.1') {
+  const [metodo, url] = rota.split(' ');
+  const u = new URL(url, 'http://x');
+  const texto = corpo === undefined ? '' : typeof corpo === 'string' ? corpo : JSON.stringify(corpo);
+  return tratar({ metodo, caminho: u.pathname, query: u.searchParams, cabecalhos: { ...(texto && { 'content-type': 'application/json' }), ...cabecalhos }, texto, ip });
+}
+async function novo(respostas = cadastro(), final = { respostas: triagem() }) {
+  const { corpo } = await chamar('POST /api/cadastro', { respostas });
+  const h = { 'x-cadastro': corpo.token };
+  if (final) assert.equal((await chamar('PUT /api/triagem', final, h)).status, 200);
+  const [{ id }] = await sql('select id from pacientes order by criado_em desc limit 1');
+  return { h, id };
+}
+async function entrar() {
+  const r = await chamar('POST /api/doutor/entrar', { usuario: 'Doutor', senha: SENHA });
+  assert.equal(r.status, 200);
+  return { cookie: r.cabecalhos['set-cookie'].split(';')[0], cru: r.cabecalhos['set-cookie'] };
+}
+const avisar = (pedido, extra = {}, chave = CHAVE_WEBHOOK) => {
+  const texto = JSON.stringify({ type: 'payment.updated', data: { object: { payment: { id: 'pg', order_id: pedido, status: 'COMPLETED', amount_money: { amount: 32000, currency: 'USD' }, ...extra } } } });
+  return chamar('POST /api/square/aviso', texto, { 'x-square-hmacsha256-signature': assinaturaSquare(chave, 'https://site.exemplo/api/square/aviso', texto) });
+};
+
+test('jornada: cadastro, triagem, e-mail e situação', async () => {
+  const antes = (await recebidos('/emails')).length;
+  const { h, id } = await novo();
+  assert.deepEqual((await chamar('GET /api/cadastro', undefined, h)).corpo, { finalizado: true, pagamento: 'pendente', pagamentoOnline: true });
+  const emails = (await recebidos('/emails')).slice(antes);
+  assert.equal(emails.length, 1);
+  assert.deepEqual(emails[0].corpo.to, ['destino@exemplo.com']);
+  assert.equal(emails[0].corpo.reply_to, 'joana@exemplo.com');
+  assert.ok((await sql('select email_enviado_em from pacientes where id=$1', [id]))[0].email_enviado_em);
+});
+test('finalizar duas vezes ao mesmo tempo manda um e-mail só', async () => {
+  const { h } = await novo(cadastro(), null);
+  const antes = (await recebidos('/emails')).length;
+  const rs = await Promise.all([1, 2, 3].map(() => chamar('PUT /api/triagem', { pular: true }, h)));
+  assert.deepEqual(rs.map((r) => r.status), [200, 200, 200]);
+  assert.equal((await recebidos('/emails')).length - antes, 1);
+});
+test('e-mail fora do ar não perde o cadastro e dá para reenviar', async () => {
+  const { id } = await novo(cadastro({ email: 'falha@exemplo.com' }), { pular: true });
+  const [p] = await sql('select finalizado_em, email_enviado_em from pacientes where id=$1', [id]);
+  assert.ok(p.finalizado_em); assert.equal(p.email_enviado_em, null);
+  const s = await entrar();
+  assert.equal((await chamar(`POST /api/doutor/pacientes/${id}/email`, undefined, s)).status, 502);
+  await sql("update pacientes set email='ok@exemplo.com' where id=$1", [id]);
+  assert.equal((await chamar(`POST /api/doutor/pacientes/${id}/email`, undefined, s)).status, 200);
+});
+test('corrige antes de concluir; depois não', async () => {
+  const { h } = await novo(cadastro(), null);
+  assert.equal((await chamar('PUT /api/cadastro', { respostas: cadastro({ nome: 'Joana Corrigida' }) }, h)).status, 200);
+  assert.equal((await sql('select nome from pacientes'))[0].nome, 'Joana Corrigida');
+  await chamar('PUT /api/triagem', { pular: true }, h);
+  assert.equal((await chamar('PUT /api/cadastro', { respostas: cadastro() }, h)).status, 409);
+});
+test('dados inválidos são recusados sem gravar', async () => {
+  const r = await chamar('POST /api/cadastro', { respostas: cadastro({ email: 'x' }) });
+  assert.equal(r.status, 422); assert.deepEqual(Object.keys(r.corpo.erros), ['email']);
+  assert.equal((await chamar('POST /api/cadastro', '{quebrado')).status, 400);
+  assert.equal((await chamar('POST /api/cadastro', 'a=1', { 'content-type': 'application/x-www-form-urlencoded' })).status, 415);
+  assert.equal((await sql('select count(*)::int n from pacientes'))[0].n, 0);
+});
+test('robô que preenche o campo invisível não grava nada', async () => {
+  assert.equal((await chamar('POST /api/cadastro', { respostas: cadastro(), site: 'http://spam' })).status, 201);
+  assert.equal((await sql('select count(*)::int n from pacientes'))[0].n, 0);
+});
+test('limite de cadastros por endereço', async () => {
+  process.env.LIMITE_CADASTROS = '2';
+  const st = [];
+  for (let i = 0; i < 3; i++) st.push((await chamar('POST /api/cadastro', { respostas: cadastro() })).status);
+  assert.deepEqual(st, [201, 201, 429]);
+  assert.equal((await chamar('POST /api/cadastro', { respostas: cadastro() }, {}, '2.2.2.2')).status, 201);
+});
+
+test('sem entrar, a área do doutor responde 401 em tudo', async () => {
+  const { id } = await novo();
+  for (const r of ['GET /api/doutor/eu', 'GET /api/doutor/pacientes', `GET /api/doutor/pacientes/${id}`, `PUT /api/doutor/pacientes/${id}/pagamento`, `POST /api/doutor/pacientes/${id}/email`]) {
+    assert.equal((await chamar(r)).status, 401, r);
+    assert.equal((await chamar(r, undefined, { cookie: 'sessao=inventada' })).status, 401, r);
+  }
+});
+test('login: cookie protegido, sair encerra, trocar a senha derruba a sessão', async () => {
+  const s = await entrar();
+  assert.match(s.cru, /HttpOnly; SameSite=Strict; Max-Age=\d+; Secure/);
+  assert.equal((await chamar('GET /api/doutor/eu', undefined, s)).status, 200);
+  process.env.ADMIN_SENHA = 'outra-senha-bem-grande';
+  assert.equal((await chamar('GET /api/doutor/eu', undefined, s)).status, 401);
+  process.env.ADMIN_SENHA = SENHA;
+  await chamar('POST /api/doutor/sair', undefined, s);
+  assert.equal((await chamar('GET /api/doutor/eu', undefined, s)).status, 401);
+});
+test('sessão vencida não vale', async () => {
+  const s = await entrar();
+  await sql("update sessoes set expira_em = now() - interval '1 minute'");
+  assert.equal((await chamar('GET /api/doutor/eu', undefined, s)).status, 401);
+});
+test('cinco senhas erradas bloqueiam, mesmo com a certa depois', async () => {
+  for (let i = 0; i < 5; i++) assert.equal((await chamar('POST /api/doutor/entrar', { usuario: 'doutor', senha: 'errada' })).status, 401);
+  assert.equal((await chamar('POST /api/doutor/entrar', { usuario: 'doutor', senha: SENHA })).status, 429);
+  assert.equal((await chamar('POST /api/doutor/entrar', { usuario: 'doutor', senha: SENHA }, {}, '3.3.3.3')).status, 200);
+});
+test('sem senha configurada, ou com senha curta, ninguém entra', async () => {
+  for (const senha of ['', 'curta']) {
+    process.env.ADMIN_SENHA = senha;
+    assert.equal((await chamar('POST /api/doutor/entrar', { usuario: 'doutor', senha })).status, 503);
+  }
+});
+
+test('pesquisa por nome sem acento, e-mail e telefone; curingas são texto', async () => {
+  await novo(cadastro({ nome: 'José Conceição', email: 'jose@exemplo.com', telefone: '+1 (305) 555-0100' }), { pular: true });
+  await novo();
+  const s = await entrar();
+  const achar = async (q) => (await chamar(`GET /api/doutor/pacientes?busca=${encodeURIComponent(q)}`, undefined, s)).corpo.pacientes.map((p) => p.nome);
+  assert.deepEqual(await achar('conceicao jose'), ['José Conceição']);
+  assert.deepEqual(await achar('jose@'), ['José Conceição']);
+  assert.deepEqual(await achar('(305) 555'), ['José Conceição']);
+  assert.equal((await achar('')).length, 2);
+  assert.deepEqual(await achar('%'), []); assert.deepEqual(await achar("'; drop table pacientes"), []);
+});
+test('lista em páginas de 20', async () => {
+  for (let i = 0; i < 21; i++) await chamar('POST /api/cadastro', { respostas: cadastro() });
+  const s = await entrar();
+  const { corpo } = await chamar('GET /api/doutor/pacientes?pagina=2', undefined, s);
+  assert.deepEqual([corpo.total, corpo.paginas, corpo.pacientes.length], [21, 2, 1]);
+});
+test('abrir o paciente mostra tudo, registra o acesso e não expõe segredos', async () => {
+  const { id } = await novo();
+  const s = await entrar();
+  const { corpo } = await chamar(`GET /api/doutor/pacientes/${id}`, undefined, s);
+  assert.equal(corpo.triagem.lesao_causa, 'Queda de bicicleta');
+  assert.equal('token_hash' in corpo, false);
+  assert.equal((await sql('select acao from acessos where paciente_id=$1', [id]))[0].acao, 'abriu');
+  assert.equal((await chamar('GET /api/doutor/pacientes/nao-e-id', undefined, s)).status, 404);
+});
+
+test('pagamento: um link por paciente e aviso do Square muda para pago', async () => {
+  const { h, id } = await novo();
+  const antes = (await recebidos(LINKS)).length;
+  const { corpo } = await chamar('POST /api/pagamento', undefined, h);
+  assert.equal((await chamar('POST /api/pagamento', undefined, h)).corpo.url, corpo.url);
+  const pedidos = (await recebidos(LINKS)).slice(antes);
+  assert.equal(pedidos.length, 1);
+  assert.deepEqual(pedidos[0].corpo.quick_pay.price_money, { amount: 32000, currency: 'USD' });
+  assert.equal(JSON.stringify(pedidos[0].corpo).includes('bicicleta'), false);
+  assert.equal((await avisar(`pedido-${id}`)).status, 200);
+  assert.equal((await chamar('GET /api/cadastro', undefined, h)).corpo.pagamento, 'pago');
+  assert.equal((await chamar('POST /api/pagamento', undefined, h)).status, 409);
+});
+test('aviso falso, incompleto ou de outro pedido não muda nada', async () => {
+  const { h, id } = await novo();
+  await chamar('POST /api/pagamento', undefined, h);
+  assert.equal((await avisar(`pedido-${id}`, {}, 'chave-errada')).status, 403);
+  assert.equal((await avisar(`pedido-${id}`, { status: 'FAILED' })).status, 200);
+  assert.equal((await avisar('pedido-de-outro')).status, 200);
+  assert.equal((await chamar('GET /api/cadastro', undefined, h)).corpo.pagamento, 'pendente');
+  process.env.SQUARE_WEBHOOK_KEY = '';
+  assert.equal((await avisar(`pedido-${id}`, {}, 'x')).status, 403);
+});
+test('doutor marca como pago e desfaz; aviso repetido não refaz', async () => {
+  const { h, id } = await novo();
+  await chamar('POST /api/pagamento', undefined, h);
+  await avisar(`pedido-${id}`);
+  const s = await entrar();
+  const marcar = (pagamento) => chamar(`PUT /api/doutor/pacientes/${id}/pagamento`, { pagamento }, s);
+  assert.equal((await marcar('pendente')).corpo.pagamento, 'pendente');
+  await avisar(`pedido-${id}`);
+  assert.equal((await chamar('GET /api/cadastro', undefined, h)).corpo.pagamento, 'pendente');
+  assert.equal((await marcar('pago')).corpo.pago_via, 'Marcado pelo doutor');
+  assert.equal((await marcar('talvez')).status, 422);
+});
+test('sem Square configurado, avisa em vez de quebrar', async () => {
+  process.env.SQUARE_ACCESS_TOKEN = '';
+  const { h } = await novo();
+  assert.equal((await chamar('GET /api/cadastro', undefined, h)).corpo.pagamentoOnline, false);
+  assert.equal((await chamar('POST /api/pagamento', undefined, h)).status, 503);
+});
+test('saúde diz o que está ligado sem mostrar chaves', async () => {
+  const { corpo } = await chamar('GET /api/saude');
+  assert.deepEqual(corpo, { ok: true, banco: true, login: true, email: true, pagamento: true, avisoDePagamento: true });
+});
+test('endereço desconhecido é 404', async () => assert.equal((await chamar('GET /api/nada')).status, 404));

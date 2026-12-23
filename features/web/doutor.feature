@@ -1,0 +1,35 @@
+# language: pt
+Funcionalidade: Área do doutor
+  Para consultar tudo de um paciente
+
+  @sanity
+  Cenário: Pesquisar um paciente e expandir as respostas
+    Dado que existe um paciente com cadastro completo
+    Quando eu entro na área do doutor
+    E eu pesquiso esse paciente sem acento
+    E eu clico no paciente
+    Então vejo as respostas dos dois formulários
+    Quando eu clico no botão "Marcar como pago"
+    Então o paciente aparece como "Pago"
+
+  Cenário: Senha errada
+    Quando eu tento entrar com a senha errada
+    Então vejo o aviso "Usuário ou senha incorretos."
+
+  Cenário: Paciente não encontrado
+    Quando eu entro na área do doutor
+    E eu pesquiso por "zzz ninguem"
+    Então vejo "Nenhum paciente encontrado"
+
+  Cenário: HTML digitado pelo paciente aparece como texto
+    Dado que existe um paciente com HTML nas respostas
+    Quando eu entro na área do doutor
+    E eu pesquiso esse paciente sem acento
+    E eu clico no paciente
+    Então o HTML aparece como texto e nada é executado
+
+  Cenário: Sair encerra o acesso
+    Quando eu entro na área do doutor
+    E eu clico no botão "Sair"
+    E eu recarrego a página
+    Então vejo o formulário de login

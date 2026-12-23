@@ -1,0 +1,41 @@
+name: Smoke em produção
+# Quando a Vercel termina um deploy de produção, confere site, API e proteção da área do doutor.
+# Só leitura: nenhum cadastro é gravado.
+on:
+  deployment_status:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  smoke:
+    if: github.event_name == 'workflow_dispatch' || (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - id: smoke
+        run: npm run smoke
+        env:
+          BASE_URL: ${{ vars.PRODUCAO_URL || 'https://brainleap-cadastro.vercel.app' }}
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with: { name: smoke, path: "playwright-report/", if-no-files-found: ignore }
+      - if: always()
+        run: node tools/ci/relatar.js
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_PARA: ${{ secrets.EMAIL_PARA }}
+          TITULO: Smoke em produção
+          BRANCH: main
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FECHAR_CORRIGIDAS: true
+          ETAPAS: '{"smoke":"${{ steps.smoke.outcome }}"}'

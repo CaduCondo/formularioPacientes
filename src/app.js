@@ -1,0 +1,222 @@
+// Regras da API, sem depender de servidor: a Vercel (api/index.js) e o servidor local (src/servidor.js) chamam `tratar`.
+import { CADASTRO, TRIAGEM, validar } from '../public/formularios.js';
+import { config, senhaAceitavel, situacao } from './config.js';
+import { sql } from './banco.js';
+import { enviarCadastro } from './email.js';
+import { avisoVerdadeiro, criarLink, pagamentoConcluido } from './square.js';
+import { hash, iguais, lerCookie, normalizar, novoToken } from './seguranca.js';
+
+const COOKIE = 'sessao';
+const HORAS_SESSAO = 8;
+const POR_PAGINA = 20;
+export const TAMANHO_MAXIMO = 200_000;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+const ok = (corpo, status = 200, cabecalhos = {}) => ({ status, corpo, cabecalhos });
+const falha = (status, erro, extra = {}) => ({ status, corpo: { erro, ...extra }, cabecalhos: {} });
+
+// ---------- Limite de tentativas (no banco, porque cada função da Vercel tem a própria memória) ----------
+async function quantas(chave, minutos) {
+  const [l] = await sql("select count(*)::int as n from tentativas where chave = $1 and em > now() - $2 * interval '1 minute'", [chave, minutos]);
+  return l.n;
+}
+const anotar = async (...chaves) => {
+  await sql('insert into tentativas (chave) select unnest($1::text[])', [chaves]);
+  if (Math.random() < 0.02) await sql("delete from tentativas where em < now() - interval '1 day'");
+};
+
+// ---------- Paciente ----------
+const textoDeBusca = (c) => normalizar(`${c.nome} ${c.email} ${String(c.telefone).replace(/\D/g, '')}`);
+
+async function pacienteDoToken(req) {
+  const t = req.cabecalhos['x-cadastro'];
+  return t ? (await sql('select * from pacientes where token_hash = $1', [hash(t)]))[0] : undefined;
+}
+
+async function criarCadastro(req) {
+  if (req.corpo?.site) return ok({ token: novoToken() }, 201); // campo invisível: só robô preenche
+  const { erros, limpas } = validar(CADASTRO, req.corpo?.respostas);
+  if (Object.keys(erros).length) return falha(422, 'Confira os campos destacados.', { erros });
+  const chave = `cadastro:${hash(req.ip)}`;
+  if (await quantas(chave, 60) >= config().limiteCadastros) return falha(429, 'Muitos cadastros em pouco tempo. Tente de novo em uma hora.');
+  await anotar(chave);
+  const token = novoToken();
+  await sql('insert into pacientes (token_hash, nome, email, telefone, busca, cadastro) values ($1, $2, $3, $4, $5, $6)',
+    [hash(token), limpas.nome, limpas.email, limpas.telefone, textoDeBusca(limpas), JSON.stringify(limpas)]);
+  return ok({ token }, 201);
+}
+
+async function corrigirCadastro(req, p) {
+  const { erros, limpas } = validar(CADASTRO, req.corpo?.respostas);
+  if (Object.keys(erros).length) return falha(422, 'Confira os campos destacados.', { erros });
+  const [l] = await sql('update pacientes set nome = $2, email = $3, telefone = $4, busca = $5, cadastro = $6 where id = $1 and finalizado_em is null returning id',
+    [p.id, limpas.nome, limpas.email, limpas.telefone, textoDeBusca(limpas), JSON.stringify(limpas)]);
+  return l ? ok({ ok: true }) : falha(409, 'Este cadastro já foi concluído.');
+}
+
+async function finalizar(req, p) {
+  const pular = req.corpo?.pular === true;
+  let triagem = null;
+  if (!pular) {
+    const { erros, limpas } = validar(TRIAGEM, req.corpo?.respostas);
+    if (Object.keys(erros).length) return falha(422, 'Confira os campos destacados.', { erros });
+    triagem = limpas;
+  }
+  // A condição garante que só uma chamada finaliza (e manda o e-mail), mesmo com clique duplo.
+  const [feito] = await sql('update pacientes set triagem = $2, triagem_pulada = $3, finalizado_em = now() where id = $1 and finalizado_em is null returning *',
+    [p.id, triagem && JSON.stringify(triagem), pular]);
+  if (feito) await mandarEmail(feito);
+  return ok(situacaoDoPaciente(feito || p, true));
+}
+
+async function mandarEmail(p) {
+  const foi = await enviarCadastro(p);
+  if (foi) await sql('update pacientes set email_enviado_em = now() where id = $1', [p.id]);
+  return foi;
+}
+
+const situacaoDoPaciente = (p, finalizado = !!p.finalizado_em) => ({ finalizado, pagamento: p.pagamento, pagamentoOnline: situacao().pagamento });
+
+async function pagar(req, p) {
+  if (!p.finalizado_em) return falha(409, 'Termine o cadastro antes de pagar.');
+  if (p.pagamento === 'pago') return falha(409, 'Este cadastro já está pago.');
+  if (p.square_link) return ok({ url: p.square_link });
+  if (!situacao().pagamento) return falha(503, 'O pagamento on-line ainda não está disponível.');
+  try {
+    const l = await criarLink(p);
+    await sql('update pacientes set square_link = $2, square_pedido = $3 where id = $1', [p.id, l.url, l.pedido]);
+    return ok({ url: l.url });
+  } catch (e) {
+    console.error('Falha ao criar link de pagamento:', e.message);
+    return falha(502, 'Não conseguimos abrir o pagamento agora. Tente de novo em alguns minutos.');
+  }
+}
+
+async function avisoDoSquare(req) {
+  if (!avisoVerdadeiro(req.texto, req.cabecalhos['x-square-hmacsha256-signature'])) return falha(403, 'Assinatura inválida.');
+  const pg = pagamentoConcluido(req.corpo);
+  if (pg) {
+    await sql("update pacientes set pagamento = 'pago', pago_em = now(), pago_via = 'Square', square_pagamento = $2 where square_pedido = $1 and square_pagamento is null",
+      [pg.pedido, pg.pagamento]);
+  }
+  return ok({ ok: true });
+}
+
+// ---------- Doutor ----------
+const cookie = (valor, segundos) => `${COOKIE}=${valor}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${segundos}${config().siteUrl.startsWith('https:') ? '; Secure' : ''}`;
+
+async function entrar(req) {
+  const { admin } = config();
+  if (!senhaAceitavel(admin)) return falha(503, 'O acesso do doutor ainda não foi configurado.');
+  const usuario = String(req.corpo?.usuario || '').trim().toLowerCase();
+  const chaveUsuario = `login:${hash(`${req.ip}|${usuario}`)}`;
+  const chaveIp = `login-ip:${hash(req.ip)}`;
+  if (await quantas(chaveUsuario, 15) >= 5 || await quantas(chaveIp, 15) >= 20) return falha(429, 'Muitas tentativas. Espere 15 minutos e tente de novo.');
+  const certo = iguais(usuario, admin.usuario.toLowerCase()) & iguais(req.corpo?.senha || '', admin.senha);
+  if (!certo) { await anotar(chaveUsuario, chaveIp); return falha(401, 'Usuário ou senha incorretos.'); }
+  await sql('delete from tentativas where chave = $1', [chaveUsuario]);
+  await sql('delete from sessoes where expira_em < now()');
+  const token = novoToken();
+  // A sessão guarda a marca da senha: trocou a senha, as sessões antigas deixam de valer.
+  await sql("insert into sessoes (token_hash, usuario, expira_em) values ($1, $2, now() + $3 * interval '1 hour')", [hash(token + admin.senha), admin.usuario, HORAS_SESSAO]);
+  return ok({ usuario: admin.usuario }, 200, { 'set-cookie': cookie(token, HORAS_SESSAO * 3600) });
+}
+
+async function sessao(req) {
+  const t = lerCookie(req.cabecalhos.cookie, COOKIE);
+  if (!t) return null;
+  return (await sql('select * from sessoes where token_hash = $1 and expira_em > now()', [hash(t + config().admin.senha)]))[0] || null;
+}
+
+const registrar = (s, id, acao) => sql('insert into acessos (usuario, paciente_id, acao) values ($1, $2, $3)', [s.usuario, id, acao]);
+
+async function listar(req) {
+  const busca = normalizar(req.query.get('busca')).slice(0, 100);
+  // Telefone digitado com espaços, parênteses e traços vira só números; o resto é pesquisado palavra por palavra.
+  const palavras = /^[\d\s()+.-]+$/.test(busca) ? [busca.replace(/\D/g, '')].filter(Boolean) : busca.split(' ').filter(Boolean);
+  const situ = ['pago', 'pendente'].includes(req.query.get('pagamento')) ? req.query.get('pagamento') : null;
+  const pagina = Math.min(Math.max(parseInt(req.query.get('pagina'), 10) || 1, 1), 10_000);
+  const linhas = await sql(`select id, nome, email, telefone, cadastro->'trial' as interesse, criado_em, finalizado_em, email_enviado_em, pagamento, count(*) over()::int as total
+    from pacientes where busca like all($1::text[]) and ($2::text is null or pagamento = $2) order by criado_em desc, id limit $3 offset $4`,
+  [palavras.map((p) => `%${p.replace(/[\\%_]/g, '\\$&')}%`), situ, POR_PAGINA, (pagina - 1) * POR_PAGINA]);
+  const total = linhas[0]?.total || 0;
+  return ok({ pacientes: linhas.map(({ total: _, ...l }) => l), total, pagina, paginas: Math.ceil(total / POR_PAGINA) });
+}
+
+async function abrir(s, id) {
+  const [p] = await sql(`select id, nome, email, telefone, cadastro, triagem, triagem_pulada, criado_em, finalizado_em, email_enviado_em, pagamento, pago_em, pago_via
+    from pacientes where id = $1`, [id]);
+  if (!p) return falha(404, 'Paciente não encontrado.');
+  await registrar(s, id, 'abriu');
+  return ok(p);
+}
+
+async function marcarPagamento(req, s, id) {
+  const novo = req.corpo?.pagamento;
+  if (!['pago', 'pendente'].includes(novo)) return falha(422, 'Situação inválida.');
+  const [p] = await sql(`update pacientes set pagamento = $2::text, pago_em = case when $2::text = 'pago' then now() end, pago_via = case when $2::text = 'pago' then 'Marcado pelo doutor' end
+    where id = $1 returning pagamento, pago_em, pago_via`, [id, novo]);
+  if (!p) return falha(404, 'Paciente não encontrado.');
+  await registrar(s, id, `marcou ${novo}`);
+  return ok(p);
+}
+
+async function reenviar(s, id) {
+  const [p] = await sql('select * from pacientes where id = $1 and finalizado_em is not null', [id]);
+  if (!p) return falha(404, 'Cadastro não encontrado ou ainda não concluído.');
+  await registrar(s, id, 'reenviou e-mail');
+  return await mandarEmail(p) ? ok({ ok: true }) : falha(502, 'O e-mail não saiu. Confira a configuração do envio.');
+}
+
+async function saude() {
+  let banco = true;
+  try { await sql('select 1'); } catch (e) { banco = false; console.error('Banco indisponível:', e.message); }
+  return ok({ ok: banco, banco, ...situacao() }, banco ? 200 : 503);
+}
+
+// ---------- Rotas ----------
+const COM_PACIENTE = { 'GET /api/cadastro': (req, p) => ok(situacaoDoPaciente(p)), 'PUT /api/cadastro': corrigirCadastro, 'PUT /api/triagem': finalizar, 'POST /api/pagamento': pagar };
+
+async function rotear(req) {
+  const rota = `${req.metodo} ${req.caminho}`;
+  if (rota === 'GET /api/saude') return saude();
+  if (rota === 'POST /api/cadastro') return criarCadastro(req);
+  if (rota === 'POST /api/square/aviso') return avisoDoSquare(req);
+  if (COM_PACIENTE[rota]) {
+    const p = await pacienteDoToken(req);
+    return p ? COM_PACIENTE[rota](req, p) : falha(404, 'Cadastro não encontrado. Comece de novo.');
+  }
+  if (rota === 'POST /api/doutor/entrar') return entrar(req);
+  if (req.caminho.startsWith('/api/doutor/')) {
+    const s = await sessao(req);
+    if (!s) return falha(401, 'Entre para continuar.');
+    if (rota === 'GET /api/doutor/eu') return ok({ usuario: s.usuario });
+    if (rota === 'POST /api/doutor/sair') { await sql('delete from sessoes where token_hash = $1', [s.token_hash]); return ok({ ok: true }, 200, { 'set-cookie': cookie('', 0) }); }
+    if (rota === 'GET /api/doutor/pacientes') return listar(req);
+    const [, id, acao = ''] = req.caminho.match(/^\/api\/doutor\/pacientes\/([^/]+)(\/[a-z]+)?$/) || [];
+    if (id && UUID.test(id)) {
+      if (req.metodo === 'GET' && !acao) return abrir(s, id);
+      if (req.metodo === 'PUT' && acao === '/pagamento') return marcarPagamento(req, s, id);
+      if (req.metodo === 'POST' && acao === '/email') return reenviar(s, id);
+    }
+  }
+  return falha(404, 'Endereço não encontrado.');
+}
+
+/** Entrada: { metodo, caminho, query: URLSearchParams, cabecalhos, texto, ip }. Saída: { status, corpo, cabecalhos }. */
+export async function tratar(pedido) {
+  const req = { ...pedido, corpo: undefined };
+  let r;
+  try {
+    if (req.texto) {
+      if (!String(req.cabecalhos['content-type'] || '').startsWith('application/json')) return falha(415, 'Envie os dados em JSON.');
+      try { req.corpo = JSON.parse(req.texto); } catch { return falha(400, 'Dados inválidos.'); }
+    }
+    r = await rotear(req);
+  } catch (e) {
+    console.error('Erro na API:', req.metodo, req.caminho, e.message); // sem o corpo: tem dado de saúde
+    r = e.semBanco ? falha(503, 'O sistema ainda está sendo configurado. Fale conosco pelo WhatsApp.') : falha(500, 'Algo deu errado do nosso lado. Tente de novo em instantes.');
+  }
+  r.cabecalhos = { 'cache-control': 'no-store', ...r.cabecalhos };
+  return r;
+}

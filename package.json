@@ -1,0 +1,29 @@
+{
+  "name": "formulario-pacientes",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Site da consultoria em pesquisa clínica do Dr. Benedito Amorim: apresentação, formulários do paciente, área do doutor e pagamento.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/servidor.js",
+    "test": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=resultado-unitarios.xml \"test/*.test.js\"",
+    "bdd": "bddgen && playwright test",
+    "bdd:ver": "bddgen && playwright test --ui",
+    "sanity": "bddgen && playwright test --grep @sanity",
+    "smoke": "bddgen && playwright test --grep @smoke",
+    "carga:performance": "k6 run carga/performance.js",
+    "carga:carga": "k6 run carga/carga.js",
+    "carga:estresse": "k6 run carga/estresse.js"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@playwright/test": "^1.66.1",
+    "playwright-bdd": "^10.0.0"
+  }
+}
