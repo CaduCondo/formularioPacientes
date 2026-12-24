@@ -59,9 +59,9 @@ export const enviarCadastro = (p, para) => enviar(para, montarEmail(p, config().
 export function enviarNovaSenha(u, link) {
   const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Senha nova</title></head><body style="margin:0;background:#f3f5f9"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:#ffffff;border-radius:12px"><tr><td style="background:#101d40;border-radius:12px 12px 0 0;padding:24px 32px;${FONTE};font-size:22px;font-weight:700;color:#ffffff">Criar uma senha nova</td></tr>
-<tr><td style="padding:28px 32px;${FONTE};font-size:16px;line-height:24px;color:#1d2742">Olá, ${esc(u.nome)}. Recebemos um pedido de senha nova para o usuário <b>${esc(u.usuario)}</b> no painel da Brain Leap.
+<tr><td style="padding:28px 32px;${FONTE};font-size:16px;line-height:24px;color:#1d2742">Olá, ${esc(u.nome)}. Recebemos um pedido de senha nova para o acesso <b>${esc(u.email)}</b> no painel da Brain Leap.
 <p style="margin:24px 0"><a href="${esc(link)}" style="display:inline-block;background:#98236d;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 24px;border-radius:8px">Criar senha nova</a></p>
 O link vale por 1 hora e só funciona uma vez. Se não foi você, ignore este e-mail: a senha atual continua valendo.</td></tr></table></td></tr></table></body></html>`;
-  const texto = `Olá, ${u.nome}. Para criar uma senha nova para o usuário ${u.usuario}, abra: ${link}\n\nO link vale por 1 hora e só funciona uma vez. Se não foi você, ignore este e-mail.`;
+  const texto = `Olá, ${u.nome}. Para criar uma senha nova para o acesso ${u.email}, abra: ${link}\n\nO link vale por 1 hora e só funciona uma vez. Se não foi você, ignore este e-mail.`;
   return enviar([u.email], { assunto: 'Criar uma senha nova no painel', html, texto });
 }

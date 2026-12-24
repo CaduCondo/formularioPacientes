@@ -1,29 +1,63 @@
 // Pessoas que o doutor deixa entrar no painel, como a secretária. O login do próprio doutor fica nas variáveis da Vercel.
 import { sql } from './banco.js';
 import { config } from './config.js';
+import { cpfValido, soDigitos } from '../public/cpf.js';
 import { erroDoCampo } from '../public/formularios.js';
 import { enviarNovaSenha } from './email.js';
 import { guardarSenha, hash, novoToken } from './seguranca.js';
 
 const MAXIMO = 20;
 const SENHA_CURTA = 'A senha precisa ter 12 caracteres ou mais.';
+const REPETIDO = 'Já existe um acesso com este e-mail ou CPF.';
 const senhaBoa = (s) => typeof s === 'string' && s.trim().length >= 12 && s.length <= 200;
 
-export const listarUsuarios = () => sql('select id, nome, usuario, email, admin from usuarios order by nome, id');
+export const listarUsuarios = () => sql('select id, nome, usuario, email, cpf, admin from usuarios order by nome, id');
 
-export async function criarUsuario(dados) {
+/** Quem entra com este login: o e-mail ou, para acessos antigos, o usuário criado antes de o login ser por e-mail. */
+export const usuarioDoLogin = async (login) => (await sql('select * from usuarios where email = $1 or usuario = $1 order by email = $1 desc nulls last limit 1', [login]))[0];
+
+/** Confere os dados do cadastro; `id` é de quem está sendo editado, para não se comparar com a própria pessoa. */
+async function conferir(dados, id = null) {
   const nome = String(dados.nome || '').trim().slice(0, 80);
-  const usuario = String(dados.usuario || '').trim().toLowerCase();
   const email = String(dados.email || '').trim().toLowerCase();
+  const cpf = soDigitos(dados.cpf);
   if (!nome) return { erro: 'Preencha o nome.' };
-  if (!/^[a-z0-9._@-]{3,40}$/.test(usuario)) return { erro: 'O usuário precisa ter de 3 a 40 letras, números, ponto ou traço, sem espaço nem acento.' };
+  if (!cpf) return { erro: 'Preencha o CPF.' };
+  if (!cpfValido(dados.cpf)) return { erro: 'Confira o CPF. Exemplo: 000.000.000-00' };
+  if (!email) return { erro: 'Preencha o e-mail.' };
   const erroEmail = erroDoCampo({ tipo: 'email', obrigatorio: true }, email);
   if (erroEmail) return { erro: erroEmail };
+  const outros = await sql('select cpf from usuarios where (email = $1 or usuario = $1 or cpf = $2) and id is distinct from $3::uuid', [email, cpf, id]);
+  if (outros.some((o) => o.cpf === cpf)) return { erro: 'Já existe um acesso com este CPF.' };
+  if (outros.length || email === config().admin.usuario.toLowerCase()) return { erro: 'Já existe um acesso com este e-mail.' };
+  return { nome, email, cpf, admin: dados.admin === true };
+}
+
+export async function criarUsuario(dados) {
+  const u = await conferir(dados);
+  if (u.erro) return u;
   if (!senhaBoa(dados.senha)) return { erro: SENHA_CURTA };
-  if (usuario === config().admin.usuario.toLowerCase()) return { erro: 'Este usuário já existe.' };
   if ((await listarUsuarios()).length >= MAXIMO) return { erro: `O painel aceita até ${MAXIMO} usuários.` };
-  const [novo] = await sql('insert into usuarios (nome, usuario, email, admin, senha_hash) values ($1, $2, $3, $4, $5) on conflict do nothing returning usuario', [nome, usuario, email, dados.admin === true, await guardarSenha(dados.senha)]);
-  return novo || { erro: 'Já existe um acesso com este usuário ou e-mail.' };
+  const [novo] = await sql('insert into usuarios (nome, usuario, email, cpf, admin, senha_hash) values ($1, $2, $2, $3, $4, $5) on conflict do nothing returning usuario', [u.nome, u.email, u.cpf, u.admin, await guardarSenha(dados.senha)]);
+  return novo || { erro: REPETIDO };
+}
+
+/** Edita o cadastro. O usuário antigo, de quem tinha um, continua valendo para entrar. */
+export async function editarUsuario(id, dados) {
+  const [antes] = await sql('select email from usuarios where id = $1', [id]);
+  if (!antes) return {};
+  const u = await conferir(dados, id);
+  if (u.erro) return u;
+  try {
+    const [depois] = await sql('update usuarios set nome = $2, usuario = case when usuario = email then $3 else usuario end, email = $3, cpf = $4, admin = $5 where id = $1 returning usuario', [id, u.nome, u.email, u.cpf, u.admin]);
+    if (!depois) return {};
+    await sql('update sessoes set usuario = $2 where usuario_id = $1', [id, depois.usuario]);
+    if (antes.email !== u.email) await sql('delete from redefinicoes where usuario_id = $1', [id]); // link mandado ao e-mail antigo
+    return depois;
+  } catch (e) {
+    if (e.code === '23505') return { erro: REPETIDO }; // duas edições ao mesmo tempo
+    throw e;
+  }
 }
 
 /** Troca a senha, encerra as sessões abertas da pessoa e invalida os links de senha nova. */
@@ -40,7 +74,7 @@ export const removerUsuario = async (id) => (await sql('delete from usuarios whe
 // ---------- Esqueci minha senha ----------
 /** Manda o link para o e-mail do acesso, se ele existir. Quem chama não conta para a tela se achou ou não. */
 export async function pedirSenhaNova(quem) {
-  const [u] = await sql('select id, nome, usuario, email from usuarios where email is not null and (usuario = $1 or email = $1) order by usuario = $1 desc limit 1', [quem]);
+  const [u] = await sql('select id, nome, usuario, email from usuarios where email is not null and (email = $1 or usuario = $1) order by email = $1 desc limit 1', [quem]);
   if (!u) return;
   const token = novoToken();
   await sql('delete from redefinicoes where expira_em < now()');
