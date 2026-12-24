@@ -20,7 +20,7 @@ Em https://vercel.com/d-uvo-enterprise/brainleap-cadastro/settings/environment-v
 
 Depois, a lista de quem recebe é mudada no painel: **Área do doutor → Configurações**. Na primeira mudança, os endereços de `EMAIL_PARA` entram na lista e ela passa a valer no lugar da variável.
 
-A secretária e outras pessoas entram com usuário próprio, criado por um administrador na mesma tela, em **Quem entra no painel**. Quem esquece a senha pede um link na tela de login.
+A secretária e outras pessoas entram com o próprio e-mail, em um acesso criado por um administrador na mesma tela, em **Quem entra no painel**. Cada e-mail e cada CPF só valem para uma pessoa. Quem esquece a senha pede um link na tela de login.
 
 `ADMIN_USUARIO` e `ADMIN_SENHA` são o acesso principal, que sempre funciona. Essa senha só troca na Vercel, então "Esqueci minha senha" não vale para ela. Para o dia a dia, crie um acesso de administrador com e-mail.
 

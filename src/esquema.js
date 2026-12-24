@@ -56,6 +56,7 @@ create table if not exists usuarios (
 );
 alter table usuarios add column if not exists email text unique;
 alter table usuarios add column if not exists admin boolean not null default false;
+alter table usuarios add column if not exists cpf text unique;
 create table if not exists redefinicoes (
   token_hash text primary key,
   usuario_id uuid not null references usuarios (id) on delete cascade,

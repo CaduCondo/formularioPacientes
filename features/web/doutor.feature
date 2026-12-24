@@ -14,7 +14,7 @@ Funcionalidade: Área do doutor
 
   Cenário: Senha errada
     Quando eu tento entrar com a senha errada
-    Então vejo o aviso "Usuário ou senha incorretos."
+    Então vejo o aviso "Login ou senha incorretos."
 
   Cenário: Paciente não encontrado
     Quando eu entro na área do doutor
@@ -72,14 +72,14 @@ Funcionalidade: Área do doutor
     Então vejo as respostas dos dois formulários
     Mas não vejo os botões "Configurações" e "Marcar como pago"
 
-  Cenário: Remover o acesso da secretária
+  Cenário: Excluir o acesso da secretária
     Quando eu entro na área do doutor
     E eu clico no botão "Configurações"
     E eu crio o acesso da secretária
-    E eu removo o acesso da secretária
+    E eu excluo o acesso da secretária
     E eu clico no botão "Sair"
     E a secretária tenta entrar
-    Então vejo o aviso "Usuário ou senha incorretos."
+    Então vejo o aviso "Login ou senha incorretos."
 
   @sanity
   Cenário: Esqueci minha senha
@@ -92,3 +92,28 @@ Funcionalidade: Área do doutor
     Quando a secretária abre o link do e-mail e cria a senha "outra-senha-de-teste"
     Então vejo "Senha criada. Entre com ela."
     E a secretária entra com a senha "outra-senha-de-teste"
+
+  @sanity
+  Cenário: Editar o cadastro pela linha da tabela
+    Quando eu entro na área do doutor
+    E eu clico no botão "Configurações"
+    E eu crio o acesso da secretária
+    E eu seleciono a linha da secretária
+    E eu mudo o tipo de acesso para "Administrador" e salvo
+    Então vejo "Cadastro salvo."
+    E a linha da secretária mostra "Administrador"
+
+  Cenário: Trocar a senha da secretária pela tabela
+    Quando eu entro na área do doutor
+    E eu clico no botão "Configurações"
+    E eu crio o acesso da secretária
+    E eu troco a senha da secretária para "outra-senha-de-teste"
+    E eu clico no botão "Sair"
+    Então a secretária entra com a senha "outra-senha-de-teste"
+
+  Cenário: O mesmo CPF não entra duas vezes
+    Quando eu entro na área do doutor
+    E eu clico no botão "Configurações"
+    E eu crio o acesso da secretária
+    E eu tento criar outro acesso com o mesmo CPF
+    Então vejo o aviso "Já existe um acesso com este CPF."

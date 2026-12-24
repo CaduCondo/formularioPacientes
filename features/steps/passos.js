@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { createBdd, test as base } from 'playwright-bdd';
 import { CADASTRO, TRIAGEM, secoesVisiveis } from '../../public/formularios.js';
 import { assinaturaSquare } from '../../src/seguranca.js';
-import { CHAVE_WEBHOOK, SENHA, cadastro, triagem } from '../../test/massa.js';
+import { CHAVE_WEBHOOK, SENHA, cadastro, cpfInventado, triagem } from '../../test/massa.js';
 
 const FALSOS = `http://localhost:${Number(process.env.TEST_PORT || 3100) + 1}`;
 
@@ -121,12 +121,12 @@ Given('que existe um paciente com cadastro completo', async ({ request, ctx }) =
 Given('que existe um paciente com HTML nas respostas', async ({ request, ctx }) => { await criarPaciente(request, ctx, { cadastro: { cidade: HTML }, triagem: { lesao_causa: HTML } }); });
 When('eu entro na área do doutor', async ({ page }) => {
   await page.goto('/doutor');
-  await page.getByLabel('Usuário').fill('doutor');
+  await page.getByLabel('E-mail ou usuário').fill('doutor');
   await page.getByLabel('Senha').fill(SENHA);
   await botao(page, 'Entrar').click();
   await etapa(page, 'Pacientes');
 });
-When('eu tento entrar com a senha errada', async ({ page }) => { await page.goto('/doutor'); await page.getByLabel('Usuário').fill('outra-pessoa'); await page.getByLabel('Senha').fill('errada'); await botao(page, 'Entrar').click(); });
+When('eu tento entrar com a senha errada', async ({ page }) => { await page.goto('/doutor'); await page.getByLabel('E-mail ou usuário').fill('outra-pessoa'); await page.getByLabel('Senha').fill('errada'); await botao(page, 'Entrar').click(); });
 Then('vejo o formulário de login', async ({ page }) => { await etapa(page, 'Área do doutor'); await expect(page.getByLabel('Senha')).toBeVisible(); });
 When('eu pesquiso esse paciente sem acento', async ({ page, ctx }) => {
   // Espera a resposta desta pesquisa: a lista inicial também pode ter 1 paciente e seria trocada logo depois do clique.
@@ -180,23 +180,47 @@ Then(/^a página inicial e os termos (não citam|citam) "(.+)"$/, async ({ page 
 
 // ---------- Usuários do painel ----------
 const loginDaSecretaria = (ctx) => ctx.email.split('@')[0].slice(0, 30);
-async function preencherLogin(page, usuario, senha) { await page.getByLabel('Usuário').fill(usuario); await page.getByLabel('Senha').fill(senha); await botao(page, 'Entrar').click(); }
+const linhaDaSecretaria = (page, ctx) => page.getByRole('table', { name: 'Usuários cadastrados' }).getByRole('row').filter({ hasText: ctx.email });
+const cpfDe = (ctx) => (ctx.cpf ||= cpfInventado(Math.floor(Math.random() * 999_999_999)));
+async function preencherLogin(page, usuario, senha) { await page.getByLabel('E-mail ou usuário').fill(usuario); await page.getByLabel('Senha').fill(senha); await botao(page, 'Entrar').click(); }
 When('eu crio o acesso da secretária', async ({ page, ctx }) => {
   await page.getByLabel('Nome', { exact: true }).fill(`Rita ${loginDaSecretaria(ctx)}`);
-  await page.getByLabel('Usuário para entrar').fill(loginDaSecretaria(ctx));
-  await page.getByLabel('E-mail da pessoa').fill(ctx.email);
+  await page.getByLabel('CPF').fill(cpfDe(ctx));
+  await page.getByLabel('E-mail (login)').fill(ctx.email);
   await page.getByLabel('Senha (12 caracteres ou mais)').fill(SENHA);
   await botao(page, 'Criar acesso').click();
-  await expect(page.getByRole('list', { name: 'Usuários do painel' })).toContainText(loginDaSecretaria(ctx));
+  await expect(linhaDaSecretaria(page, ctx)).toContainText('Só cadastros');
 });
-When('eu removo o acesso da secretária', async ({ page, ctx }) => {
-  await botao(page, `Remover Rita ${loginDaSecretaria(ctx)}`).click();
-  await expect(page.getByRole('list', { name: 'Usuários do painel' })).not.toContainText(loginDaSecretaria(ctx));
+When('eu excluo o acesso da secretária', async ({ page, ctx }) => {
+  await botao(page, `Excluir Rita ${loginDaSecretaria(ctx)}`).click();
+  await botao(page, 'Sim, excluir').click();
+  await expect(linhaDaSecretaria(page, ctx)).toHaveCount(0);
 });
-When('a secretária entra na área do doutor', async ({ page, ctx }) => { await etapa(page, 'Área do doutor'); await preencherLogin(page, loginDaSecretaria(ctx), SENHA); await etapa(page, 'Pacientes'); });
-When('a secretária tenta entrar', async ({ page, ctx }) => { await etapa(page, 'Área do doutor'); await preencherLogin(page, loginDaSecretaria(ctx), SENHA); });
+When('eu seleciono a linha da secretária', async ({ page, ctx }) => { await linhaDaSecretaria(page, ctx).getByRole('cell', { name: ctx.email }).click(); });
+When('eu mudo o tipo de acesso para {string} e salvo', async ({ page, ctx }, tipo) => {
+  const ficha = page.getByRole('form', { name: `Cadastro de Rita ${loginDaSecretaria(ctx)}` });
+  await expect(ficha.getByLabel('CPF')).toHaveValue(/^\d{3}\.\d{3}\.\d{3}-\d{2}$/);
+  await ficha.getByLabel('Tipo de acesso').selectOption(tipo);
+  await botao(ficha, 'Salvar').click();
+});
+Then('a linha da secretária mostra {string}', async ({ page, ctx }, texto) => { await expect(linhaDaSecretaria(page, ctx)).toContainText(texto); });
+When('eu troco a senha da secretária para {string}', async ({ page, ctx }, senha) => {
+  await botao(page, `Trocar senha de Rita ${loginDaSecretaria(ctx)}`).click();
+  await page.getByLabel('Nova senha (12 caracteres ou mais)').fill(senha);
+  await botao(page, 'Salvar senha').click();
+  await expect(page.getByRole('status').filter({ hasText: 'trocada' })).toBeVisible();
+});
+When('eu tento criar outro acesso com o mesmo CPF', async ({ page, ctx }) => {
+  await page.getByLabel('Nome', { exact: true }).fill('Outra Exemplo');
+  await page.getByLabel('CPF').fill(cpfDe(ctx));
+  await page.getByLabel('E-mail (login)').fill(`outra-${ctx.email}`);
+  await page.getByLabel('Senha (12 caracteres ou mais)').fill(SENHA);
+  await botao(page, 'Criar acesso').click();
+});
+When('a secretária entra na área do doutor', async ({ page, ctx }) => { await etapa(page, 'Área do doutor'); await preencherLogin(page, ctx.email, SENHA); await etapa(page, 'Pacientes'); });
+When('a secretária tenta entrar', async ({ page, ctx }) => { await etapa(page, 'Área do doutor'); await preencherLogin(page, ctx.email, SENHA); });
 Then('não vejo os botões {string} e {string}', async ({ page }, a, b) => { for (const nome of [a, b]) await expect(botao(page, nome)).toHaveCount(0); });
-When('a secretária pede uma senha nova', async ({ page, ctx }) => { await botao(page, 'Esqueci minha senha').click(); await page.getByLabel('Usuário ou e-mail').fill(ctx.email); await botao(page, 'Enviar link').click(); });
+When('a secretária pede uma senha nova', async ({ page, ctx }) => { await botao(page, 'Esqueci minha senha').click(); await page.getByLabel('E-mail').fill(ctx.email); await botao(page, 'Enviar link').click(); });
 When('a secretária abre o link do e-mail e cria a senha {string}', async ({ page, request, ctx }, senha) => {
   const email = (await (await request.get(`${FALSOS}/recebidos`)).json()).find((r) => r.url === '/emails' && r.corpo.to.includes(ctx.email));
   await page.goto('/');
@@ -206,4 +230,4 @@ When('a secretária abre o link do e-mail e cria a senha {string}', async ({ pag
   await page.getByLabel('Senha nova (12 caracteres ou mais)').fill(senha);
   await botao(page, 'Salvar senha').click();
 });
-Then('a secretária entra com a senha {string}', async ({ page, ctx }, senha) => { await preencherLogin(page, loginDaSecretaria(ctx), senha); await etapa(page, 'Pacientes'); });
+Then('a secretária entra com a senha {string}', async ({ page, ctx }, senha) => { await preencherLogin(page, ctx.email, senha); await etapa(page, 'Pacientes'); });

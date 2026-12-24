@@ -173,7 +173,12 @@ section.bloco { padding: 28px; } .avisos { position: sticky; top: 80px; z-index:
 .incluir { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin-top: 20px; } .incluir label { grid-column: 1 / -1; font-weight: 600; color: var(--marinho); }
 .emails { list-style: none; margin: 20px 0 0; padding: 0; } .emails li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--linha); overflow-wrap: anywhere; } .emails .vazio { padding: 20px 0; }
 .novo-usuario { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 12px; margin-top: 20px; align-items: end; } .novo-usuario .campo { grid-column: span 1; }
-.pessoa { margin-right: auto; } .pessoa strong, .pessoa small { display: block; } .pessoa small { color: var(--suave); font-size: .9375rem; } .nova-senha { display: flex; gap: 8px; } .nova-senha input { min-height: 44px; min-width: 0; } .nova-senha .botao { flex: none; }
+.bloco h3:focus { outline: none; }
+.usuarios { width: 100%; margin-top: 12px; border-collapse: collapse; } .usuarios th { text-align: left; font-size: .9375rem; font-weight: 600; color: var(--suave); padding: 8px 12px; }
+.usuarios td { padding: 10px 12px; border-top: 1px solid var(--linha); overflow-wrap: anywhere; } .usuarios th:last-child { width: 1%; }
+.usuario { cursor: pointer; } .usuario:hover, .usuario.aberta, .edicao { background: #f6fafc; } .usuario .abrir { padding: 8px 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--marinho); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.acoes-usuario { display: flex; gap: 8px; } .acoes-usuario .botao { flex: none; white-space: nowrap; } .lixeira { padding-left: 10px; padding-right: 10px; color: var(--erro); }
+.usuarios .edicao td { border-top: 0; padding: 4px 12px 20px; } .edicao .novo-usuario { margin-top: 8px; } .botoes { display: flex; gap: 8px; margin-top: 16px; }
 .chaves { margin-top: 16px; } .chave { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 56px; border-top: 1px solid var(--linha); cursor: pointer; font-weight: 500; }
 .chave input { appearance: none; flex: none; width: 52px; height: 30px; margin: 0; border-radius: 99px; background: #7d8aa0; position: relative; cursor: pointer; transition: background .15s; }
 .chave input::before { content: ''; position: absolute; left: 4px; top: 4px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .15s; }
@@ -204,7 +209,9 @@ section.bloco { padding: 28px; } .avisos { position: sticky; top: 80px; z-index:
   .painel { padding: 24px 12px 64px; } .filtros { grid-template-columns: 1fr; }
   .linha { grid-template-columns: 1fr auto 24px; padding: 14px; } .linha .contatos { grid-column: 1 / -1; grid-row: 2; }
   .expandido { padding: 8px 10px 20px; } .bloco { padding: 18px 14px; } .respostas div { grid-template-columns: 1fr; }
-  .novo-usuario { grid-template-columns: 1fr; } .emails li:has(.pessoa) { flex-wrap: wrap; } .pessoa { width: 100%; }
+  .novo-usuario { grid-template-columns: 1fr; } 
+  .usuarios, .usuarios tbody, .usuarios tr, .usuarios td { display: block; } .usuarios thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .usuarios tr:not(.edicao) { padding: 10px 8px 14px; border-top: 1px solid var(--linha); } .usuarios td { padding: 2px 0; border: 0; } .usuarios .edicao td { padding: 0 8px 20px; } .acoes-usuario { margin-top: 8px; }
   .contato dl div { flex-direction: column; gap: 2px; } .contato dd { text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } html { scroll-behavior: auto; } }

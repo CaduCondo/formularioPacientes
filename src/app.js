@@ -4,7 +4,7 @@ import { config, senhaAceitavel, situacao } from './config.js';
 import { sql } from './banco.js';
 import { enviarCadastro } from './email.js';
 import { alternarForma, destinatarios, formasAtivas, incluirDestinatario, removerDestinatario } from './ajustes.js';
-import { criarUsuario, listarUsuarios, pedirSenhaNova, removerUsuario, trocarSenha, usarLink } from './usuarios.js';
+import { criarUsuario, editarUsuario, listarUsuarios, pedirSenhaNova, removerUsuario, trocarSenha, usarLink, usuarioDoLogin } from './usuarios.js';
 import { avisoVerdadeiro, criarLink, pagamentoConcluido } from './square.js';
 import { hash, iguais, lerCookie, normalizar, novoToken, senhaConfere } from './seguranca.js';
 
@@ -124,10 +124,10 @@ async function entrar(req) {
   let pessoa;
   if (!doutor) {
     if (!senhaAceitavel(admin) && !(await listarUsuarios()).length) return falha(503, 'O acesso do doutor ainda não foi configurado.');
-    [pessoa] = await sql('select * from usuarios where usuario = $1', [usuario]);
+    pessoa = await usuarioDoLogin(usuario);
     if (!await senhaConfere(senha, pessoa?.senha_hash)) pessoa = undefined;
   }
-  if (!doutor && !pessoa) { await anotar(chaveUsuario, chaveIp); return falha(401, 'Usuário ou senha incorretos.'); }
+  if (!doutor && !pessoa) { await anotar(chaveUsuario, chaveIp); return falha(401, 'Login ou senha incorretos.'); }
   await sql('delete from tentativas where chave = $1', [chaveUsuario]);
   await sql('delete from sessoes where expira_em < now()');
   const token = novoToken();
@@ -143,7 +143,7 @@ async function entrar(req) {
 
 async function esqueciSenha(req) {
   const quem = String(req.corpo?.quem || '').trim().toLowerCase().slice(0, 160);
-  if (!quem) return falha(422, 'Digite seu usuário ou e-mail.');
+  if (!quem) return falha(422, 'Digite o e-mail do seu acesso.');
   const chaves = [`senha:${hash(quem)}`, `senha-ip:${hash(req.ip)}`];
   if (await quantas(chaves[0], 60) >= 3 || await quantas(chaves[1], 60) >= 10) return falha(429, 'Muitos pedidos. Espere uma hora ou fale com um administrador.');
   await anotar(...chaves);
@@ -167,7 +167,7 @@ const quemE = (s) => ({ usuario: s.usuario, admin: administra(s) });
 async function sessao(req) {
   const t = lerCookie(req.cabecalhos.cookie, COOKIE);
   if (!t) return null;
-  return (await sql('select s.*, u.admin from sessoes s left join usuarios u on u.id = s.usuario_id where expira_em > now() and ((token_hash = $1 and usuario_id is null) or (token_hash = $2 and usuario_id is not null))', [hash(t + config().admin.senha), hash(t)]))[0] || null;
+  return (await sql('select s.*, u.admin, u.nome from sessoes s left join usuarios u on u.id = s.usuario_id where expira_em > now() and ((token_hash = $1 and usuario_id is null) or (token_hash = $2 and usuario_id is not null))', [hash(t + config().admin.senha), hash(t)]))[0] || null;
 }
 
 const registrar = (s, id, acao) => sql('insert into acessos (usuario, paciente_id, acao) values ($1, $2, $3)', [s.usuario, id, acao]);
@@ -197,7 +197,7 @@ async function marcarPagamento(req, s, id) {
   const novo = req.corpo?.pagamento;
   if (!['pago', 'pendente'].includes(novo)) return falha(422, 'Situação inválida.');
   const [p] = await sql(`update pacientes set pagamento = $2::text, pago_em = case when $2::text = 'pago' then now() end, pago_via = case when $2::text = 'pago' then $3 end
-    where id = $1 returning pagamento, pago_em, pago_via`, [id, novo, s.usuario_id ? `Marcado por ${s.usuario}` : 'Marcado pelo doutor']);
+    where id = $1 returning pagamento, pago_em, pago_via`, [id, novo, s.usuario_id ? `Marcado por ${s.nome}` : 'Marcado pelo doutor']);
   if (!p) return falha(404, 'Paciente não encontrado.');
   await registrar(s, id, `marcou ${novo}`);
   return ok(p);
@@ -239,12 +239,19 @@ async function novoUsuario(req, s) {
   return ok(await configuracoes(), 201);
 }
 
-async function mudarUsuario(req, s, id) {
-  const remover = req.metodo === 'DELETE';
-  const r = remover ? await removerUsuario(id) : await trocarSenha(id, req.corpo?.senha);
+const MUDANCAS = {
+  'PUT ': { fazer: editarUsuario, registro: 'editou o usuário' },
+  'PUT /senha': { fazer: (id, corpo) => trocarSenha(id, corpo.senha), registro: 'trocou a senha de' },
+  'DELETE ': { fazer: removerUsuario, registro: 'excluiu o usuário' },
+};
+async function mudarUsuario(req, s, id, { fazer, registro }) {
+  const corpo = req.corpo || {};
+  // Ninguém se tranca para fora sem querer: excluir ou rebaixar o próprio acesso fica para outro administrador.
+  if (s.usuario_id === id && (fazer === removerUsuario || (fazer === editarUsuario && corpo.admin !== true))) return falha(409, 'Você não pode excluir nem tirar de administrador o seu próprio acesso. Peça a outro administrador.');
+  const r = await fazer(id, corpo);
   if (r.erro) return falha(422, r.erro);
   if (!r.usuario) return falha(404, 'Usuário não encontrado.');
-  await registrar(s, null, `${remover ? 'removeu' : 'trocou a senha de'} ${r.usuario}`);
+  await registrar(s, null, `${registro} ${r.usuario}`);
   return ok(await configuracoes());
 }
 
@@ -299,8 +306,9 @@ async function rotear(req) {
     if (rota === 'DELETE /api/doutor/emails') return removerEmail(req, s);
     if (rota === 'PUT /api/doutor/pagamentos') return mudarForma(req, s);
     if (rota === 'POST /api/doutor/usuarios') return novoUsuario(req, s);
-    const [, usuarioId] = req.caminho.match(/^\/api\/doutor\/usuarios\/([^/]+)$/) || [];
-    if (UUID.test(usuarioId || '') && ['PUT', 'DELETE'].includes(req.metodo)) return mudarUsuario(req, s, usuarioId);
+    const [, usuarioId, parte = ''] = req.caminho.match(/^\/api\/doutor\/usuarios\/([^/]+)(\/senha)?$/) || [];
+    const mudanca = MUDANCAS[`${req.metodo} ${parte}`];
+    if (mudanca && UUID.test(usuarioId || '')) return mudarUsuario(req, s, usuarioId.toLowerCase(), mudanca);
   }
   return falha(404, 'Endereço não encontrado.');
 }

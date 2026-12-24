@@ -1,3 +1,4 @@
+import { formatarCpf } from '/cpf.js';
 import { CADASTRO, FORMAS_PAGAMENTO, TRIAGEM, resumo } from '/formularios.js';
 import { api, el } from '/tela.js';
 
@@ -34,7 +35,7 @@ function telaEntrar(recado = '', bom = false) {
   tela.replaceChildren(el('form', { classe: 'papel', onsubmit: entrar },
     el('h1', {}, 'Área do doutor'), el('p', { classe: 'explica' }, 'Acesso restrito aos cadastros dos pacientes.'), aviso,
     el('div', { classe: 'campos' },
-      el('div', { classe: 'campo' }, el('label', { for: 'usuario' }, 'Usuário'), usuario),
+      el('div', { classe: 'campo' }, el('label', { for: 'usuario' }, 'E-mail ou usuário'), usuario),
       el('div', { classe: 'campo' }, el('label', { for: 'senha' }, 'Senha'), senha)),
     el('div', { classe: 'navegar' }, el('button', { classe: 'botao claro', type: 'button', onclick: telaEsqueci }, 'Esqueci minha senha'), botao)));
   usuario.focus();
@@ -61,8 +62,8 @@ function telaSenha({ titulo, explica, campo, rotulo, botao: texto, enviar, volta
 
 function telaEsqueci() {
   telaSenha({
-    titulo: 'Esqueci minha senha', explica: 'Digite seu usuário ou o e-mail do seu acesso. Mandamos um link para você criar uma senha nova.',
-    campo: el('input', { id: 'quem', autocomplete: 'username', autocapitalize: 'none', maxlength: 160 }), rotulo: 'Usuário ou e-mail', botao: 'Enviar link',
+    titulo: 'Esqueci minha senha', explica: 'Digite o e-mail do seu acesso. Mandamos um link para você criar uma senha nova.',
+    campo: el('input', { id: 'quem', autocomplete: 'username', autocapitalize: 'none', maxlength: 160 }), rotulo: 'E-mail', botao: 'Enviar link',
     enviar: async (quem) => {
       const r = await api('POST', '/doutor/esqueci', { quem });
       if (r.ok) telaEntrar('Se esse acesso existir e tiver e-mail, o link chega em alguns minutos e vale por 1 hora. Se não chegar, fale com um administrador.', true);
@@ -73,7 +74,7 @@ function telaEsqueci() {
 
 function telaSenhaNova(token) {
   telaSenha({
-    titulo: 'Criar senha nova', explica: 'Depois de salvar, entre com o seu usuário e a senha nova.',
+    titulo: 'Criar senha nova', explica: 'Depois de salvar, entre com o seu e-mail e a senha nova.',
     campo: el('input', { id: 'senha-nova', type: 'password', autocomplete: 'new-password', maxlength: 200 }), rotulo: 'Senha nova (12 caracteres ou mais)', botao: 'Salvar senha', voltar: false,
     enviar: async (senha) => {
       const r = await api('POST', '/doutor/senha', { token, senha });
@@ -86,13 +87,15 @@ function telaSenhaNova(token) {
 const selo = (p) => (p.pagamento === 'pago' ? el('span', { classe: 'selo pago' }, 'Pago')
   : p.finalizado_em ? el('span', { classe: 'selo' }, 'Pagamento pendente') : el('span', { classe: 'selo incompleto' }, 'Cadastro incompleto'));
 
-function seta() {
+function icone(desenho) {
   const ns = 'http://www.w3.org/2000/svg';
   const s = document.createElementNS(ns, 'svg');
-  for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: 24, height: 24, fill: 'none', stroke: '#55607a', 'stroke-width': 2, 'aria-hidden': 'true' })) s.setAttribute(k, v);
-  const p = document.createElementNS(ns, 'path'); p.setAttribute('d', 'M6 9l6 6 6-6'); s.append(p);
+  for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: 24, height: 24, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) s.setAttribute(k, v);
+  const p = document.createElementNS(ns, 'path'); p.setAttribute('d', desenho); s.append(p);
   return s;
 }
+const seta = () => icone('M6 9l6 6 6-6');
+const lixeira = () => icone('M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5');
 
 const formulario = (titulo, form, r) => el('div', { classe: 'bloco' }, el('h2', {}, titulo),
   resumo(form, r).map((s) => [el('h3', {}, s.titulo), el('dl', { classe: 'respostas' },
@@ -220,38 +223,105 @@ async function telaConfiguracoes() {
 
   // ---------- Usuários ----------
   const campoTexto = (id, rotulo, extra = {}) => {
-    const c = el('input', { id, required: true, autocomplete: 'off', autocapitalize: 'none', maxlength: 80, ...extra });
+    const c = el('input', { id, required: true, autocomplete: 'off', autocapitalize: 'none', maxlength: 160, ...extra });
     return [c, el('div', { classe: 'campo' }, el('label', { for: id }, rotulo), c)];
   };
-  const [nome, dNome] = campoTexto('u-nome', 'Nome', { autocapitalize: 'words' });
-  const [login, dLogin] = campoTexto('u-usuario', 'Usuário para entrar', { maxlength: 40 });
-  const [senha, dSenha] = campoTexto('u-senha', 'Senha (12 caracteres ou mais)', { type: 'password', autocomplete: 'new-password', maxlength: 200 });
-  const [email, dEmail] = campoTexto('u-email', 'E-mail da pessoa', { type: 'email', maxlength: 160 });
-  const tipo = el('select', { id: 'u-tipo' }, el('option', { value: '' }, 'Só cadastros'), el('option', { value: 'admin' }, 'Administrador'));
-  const dTipo = el('div', { classe: 'campo' }, el('label', { for: 'u-tipo' }, 'Tipo de acesso'), tipo);
+  const campoSenha = (id, rotulo) => campoTexto(id, rotulo, { type: 'password', autocomplete: 'new-password', maxlength: 200 });
+  /** Os campos do cadastro de uma pessoa: os mesmos para criar e para editar. */
+  function fichaDaPessoa(id, u = {}) {
+    const [nome, dNome] = campoTexto(`${id}-nome`, 'Nome', { autocapitalize: 'words', maxlength: 80, value: u.nome || '' });
+    const [cpf, dCpf] = campoTexto(`${id}-cpf`, 'CPF', { inputmode: 'numeric', maxlength: 14, value: formatarCpf(u.cpf), onchange: () => { cpf.value = formatarCpf(cpf.value); } });
+    const [email, dEmail] = campoTexto(`${id}-email`, 'E-mail (login)', { type: 'email', value: u.email || '' });
+    const tipo = el('select', { id: `${id}-tipo` }, el('option', { value: '' }, 'Só cadastros'), el('option', { value: 'admin' }, 'Administrador'));
+    tipo.value = u.admin ? 'admin' : '';
+    return {
+      campos: [dNome, dCpf, dEmail, el('div', { classe: 'campo' }, el('label', { for: tipo.id }, 'Tipo de acesso'), tipo)],
+      valores: () => ({ nome: nome.value, cpf: cpf.value, email: email.value, admin: tipo.value === 'admin' }),
+      limpar: () => { for (const c of [nome, cpf, email, tipo]) c.value = ''; },
+      foco: () => nome.focus(),
+    };
+  }
+  const ficha = fichaDaPessoa('u');
+  const [senha, dSenha] = campoSenha('u-senha', 'Senha (12 caracteres ou mais)');
   const criar = el('button', { classe: 'botao', type: 'submit' }, 'Criar acesso');
-  const pessoas = el('ul', { classe: 'emails', 'aria-label': 'Usuários do painel' });
+  const dica = el('p', { classe: 'explica' }, 'Selecione uma linha para editar o cadastro.');
+  // Os papéis (role) vão escritos porque no celular o CSS muda a tabela para cartões.
+  const corpo = el('tbody', { role: 'rowgroup' });
+  const tabela = el('table', { classe: 'usuarios', role: 'table', 'aria-labelledby': 'usuarios-titulo' },
+    el('thead', { role: 'rowgroup' }, el('tr', { role: 'row' }, ['Nome', 'E-mail/login', 'Tipo de acesso', 'Ações'].map((t) => el('th', { role: 'columnheader', scope: 'col' }, t)))), corpo);
+
   /** Chama, mostra o resultado e devolve se deu certo. */
-  async function mudar(metodo, caminho, corpo, sucesso) {
-    const x = await chamar(metodo, caminho, corpo);
+  async function mudar(metodo, caminho, dados, sucesso) {
+    const x = await chamar(metodo, caminho, dados);
     avisar(x.ok ? '' : x.dados.erro); feito.textContent = x.ok ? sucesso : '';
-    if (x.ok) pintarPessoas(x.dados.usuarios);
+    if (x.ok) pintarUsuarios(x.dados.usuarios);
     return x.ok;
   }
-  function pintarPessoas(usuarios) {
-    pessoas.replaceChildren(...(usuarios.length ? usuarios.map((u) => {
-      const trocar = el('button', { classe: 'botao claro pequeno', type: 'button', 'aria-label': `Trocar senha de ${u.nome}`, onclick: () => { trocar.replaceWith(formulario); nova.focus(); } }, 'Trocar senha');
-      const nova = el('input', { type: 'password', autocomplete: 'new-password', maxlength: 200, 'aria-label': `Nova senha de ${u.nome}`, placeholder: 'Nova senha' });
-      const formulario = el('form', { classe: 'nova-senha', novalidate: true, onsubmit: (e) => { e.preventDefault(); mudar('PUT', `/usuarios/${u.id}`, { senha: nova.value }, `Senha de ${u.nome} trocada.`); } },
-        nova, el('button', { classe: 'botao pequeno', type: 'submit' }, 'Salvar'));
-      return el('li', {}, el('span', { classe: 'pessoa' }, el('strong', {}, u.nome), el('small', {}, [u.usuario, u.email || 'sem e-mail', u.admin && 'administrador'].filter(Boolean).join(', '))), trocar,
-        el('button', { classe: 'botao claro pequeno', type: 'button', 'aria-label': `Remover ${u.nome}`, onclick: () => mudar('DELETE', `/usuarios/${u.id}`, undefined, `${u.nome} não entra mais no painel.`) }, 'Remover'));
-    }) : [el('li', { classe: 'vazio' }, 'Por enquanto, só o acesso principal entra no painel.')]));
+  let fechar = () => {}; // fecha o que estiver aberto embaixo de uma linha: só um por vez
+  function linhaDoUsuario(u) {
+    const abrirFicha = el('button', { classe: 'abrir', type: 'button', id: `abrir-${u.id}`, 'aria-expanded': 'false', 'aria-label': `${u.nome}: editar cadastro` }, u.nome);
+    const linha = el('tr', { role: 'row', classe: 'usuario', onclick: (e) => {
+      const botao = e.target.closest('button');
+      if ((botao && botao !== abrirFicha) || (!botao && String(window.getSelection()))) return; // outro botão, ou só copiando o texto
+      abrir('editar');
+    } },
+    el('td', { role: 'cell' }, abrirFicha),
+    el('td', { role: 'cell' }, u.email || `${u.usuario} (sem e-mail)`),
+    el('td', { role: 'cell' }, u.admin ? 'Administrador' : 'Só cadastros'),
+    el('td', { role: 'cell' }, el('div', { classe: 'acoes-usuario' },
+      el('button', { classe: 'botao claro pequeno', type: 'button', 'aria-label': `Trocar senha de ${u.nome}`, onclick: () => abrir('senha') }, 'Trocar senha'),
+      el('button', { classe: 'botao claro pequeno lixeira', type: 'button', 'aria-label': `Excluir ${u.nome}`, title: 'Excluir', onclick: () => abrir('excluir') }, lixeira()))));
+
+    let aberta = '';
+    function abrir(qual) {
+      const mesma = aberta === qual;
+      fechar();
+      if (mesma) return;
+      avisar(''); feito.textContent = '';
+      const { conteudo, texto, botao, enviar, foco } = partes[qual]();
+      const confirmar = el('button', { classe: 'botao pequeno', type: 'submit' }, botao);
+      const extra = el('tr', { role: 'row', classe: 'edicao' }, el('td', { role: 'cell', colspan: 4 }, el('form', { novalidate: true, 'aria-label': texto, onsubmit: async (e) => {
+        e.preventDefault();
+        confirmar.disabled = true;
+        const deuCerto = await enviar();
+        confirmar.disabled = false;
+        if (deuCerto) (document.getElementById(`abrir-${u.id}`) || document.getElementById('usuarios-titulo'))?.focus({ preventScroll: true });
+      } }, conteudo, el('div', { classe: 'botoes' }, confirmar,
+        el('button', { classe: 'botao claro pequeno', type: 'button', onclick: () => { fechar(); abrirFicha.focus(); } }, 'Cancelar')))));
+      linha.after(extra);
+      aberta = qual;
+      linha.classList.add('aberta');
+      abrirFicha.setAttribute('aria-expanded', String(qual === 'editar'));
+      fechar = () => { extra.remove(); aberta = ''; linha.classList.remove('aberta'); abrirFicha.setAttribute('aria-expanded', 'false'); fechar = () => {}; };
+      (foco || (() => confirmar.focus()))();
+    }
+    const partes = {
+      editar() {
+        const f = fichaDaPessoa(`e-${u.id}`, u);
+        return { conteudo: el('div', { classe: 'novo-usuario' }, f.campos), texto: `Cadastro de ${u.nome}`, botao: 'Salvar', foco: f.foco,
+          enviar: () => mudar('PUT', `/usuarios/${u.id}`, f.valores(), 'Cadastro salvo.') };
+      },
+      senha() {
+        const [nova, dNova] = campoSenha(`s-${u.id}`, 'Nova senha (12 caracteres ou mais)');
+        return { conteudo: el('div', { classe: 'novo-usuario' }, dNova), texto: `Nova senha de ${u.nome}`, botao: 'Salvar senha', foco: () => nova.focus(),
+          enviar: () => mudar('PUT', `/usuarios/${u.id}/senha`, { senha: nova.value }, `Senha de ${u.nome} trocada.`) };
+      },
+      excluir: () => ({ conteudo: el('p', {}, `Excluir o acesso de ${u.nome}? A pessoa sai do painel na hora e não entra mais.`), texto: `Excluir ${u.nome}`, botao: 'Sim, excluir',
+        enviar: () => mudar('DELETE', `/usuarios/${u.id}`, undefined, `${u.nome} não entra mais no painel.`) }),
+    };
+    return linha;
+  }
+  function pintarUsuarios(usuarios) {
+    fechar();
+    dica.hidden = !usuarios.length;
+    corpo.replaceChildren(...(usuarios.length ? usuarios.map(linhaDoUsuario)
+      : [el('tr', { role: 'row' }, el('td', { role: 'cell', colspan: 4, classe: 'vazio' }, 'Por enquanto, só o acesso principal entra no painel.'))]));
   }
   async function criarAcesso(e) {
     e.preventDefault();
     criar.disabled = true;
-    if (await mudar('POST', '/usuarios', { nome: nome.value, usuario: login.value, email: email.value, senha: senha.value, admin: tipo.value === 'admin' }, `Acesso de ${nome.value.trim()} criado.`)) for (const c of [nome, login, email, senha, tipo]) c.value = '';
+    const dados = ficha.valores();
+    if (await mudar('POST', '/usuarios', { ...dados, senha: senha.value }, `Acesso de ${dados.nome.trim()} criado.`)) { ficha.limpar(); senha.value = ''; }
     criar.disabled = false;
   }
 
@@ -264,12 +334,13 @@ async function telaConfiguracoes() {
         el('p', { classe: 'explica' }, 'Cada cadastro concluído vai para todos desta lista, com as respostas de saúde. Inclua só quem pode ver esses dados.'),
         el('form', { classe: 'incluir', novalidate: true, onsubmit: incluirEmail }, el('label', { for: 'novo-email' }, 'Enviar e-mail para'), campo, incluir), lista),
       el('section', { classe: 'bloco' }, el('h2', {}, 'Quem entra no painel'),
-        el('p', { classe: 'explica' }, 'Quem tem acesso só aos cadastros, como a secretária, pesquisa, lê, imprime e reenvia o e-mail. Administrador também marca pagamento e abre estas configurações. O e-mail serve para a pessoa criar uma senha nova quando esquecer.'),
-        el('form', { classe: 'novo-usuario', novalidate: true, onsubmit: criarAcesso }, dNome, dLogin, dEmail, dSenha, dTipo, criar), pessoas),
+        el('p', { classe: 'explica' }, 'Cada pessoa entra com o e-mail e a senha. Quem tem acesso só aos cadastros, como a secretária, pesquisa, lê, imprime e reenvia o e-mail. Administrador também marca pagamento e abre estas configurações.'),
+        el('form', { classe: 'novo-usuario', novalidate: true, onsubmit: criarAcesso }, ficha.campos, dSenha, criar),
+        el('h3', { id: 'usuarios-titulo', tabindex: '-1' }, 'Usuários cadastrados'), dica, tabela),
       el('section', { classe: 'bloco' }, el('h2', {}, 'Formas de pagamento'),
         el('p', { classe: 'explica' }, 'As ligadas aparecem na página inicial, nos termos e no fim do cadastro. O botão de pagar com cartão some quando crédito e débito estão desligados.'),
         el('div', { classe: 'chaves' }, FORMAS_PAGAMENTO.map((f) => chave(f, r.dados.formas))))]));
-  if (r.ok) { pintarEmails(r.dados.emails); pintarPessoas(r.dados.usuarios); } else avisar(r.dados.erro);
+  if (r.ok) { pintarEmails(r.dados.emails); pintarUsuarios(r.dados.usuarios); } else avisar(r.dados.erro);
   tela.querySelector('h1').focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }

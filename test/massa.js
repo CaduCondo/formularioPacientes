@@ -4,6 +4,13 @@ import { CADASTRO, LESAO_MEDULAR } from '../public/formularios.js';
 export const SENHA = 'senha-so-para-testes';
 export const CHAVE_WEBHOOK = 'chave-de-teste';
 
+/** CPF inventado, com os dígitos verificadores certos, a partir de um número. */
+export function cpfInventado(n) {
+  const d = [...String(n).padStart(9, '0').slice(-9)].map(Number);
+  for (const ate of [9, 10]) d.push((d.reduce((soma, v, i) => soma + v * (ate + 1 - i), 0) * 10) % 11 % 10);
+  return d.join('');
+}
+
 export const cadastro = (mais = {}) => ({
   concordancias: CADASTRO.secoes[0].campos[0].opcoes,
   nome: 'Joana Exemplo da Silva', nascimento: '1980-02-29', telefone: '+55 11 91234-5678', email: 'joana@exemplo.com',
