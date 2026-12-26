@@ -53,3 +53,7 @@ Funcionalidade: Cadastro do paciente
     E eu clico no botão "Continuar"
     E eu clico no botão "Salvar e continuar"
     Então vejo "Cadastro inicial salvo"
+
+  Cenário: Voltar do Square em outro aparelho não pede novo cadastro
+    Quando eu abro a página "/cadastro?pago=1"
+    Então vejo a etapa "Recebemos seu retorno do Square"

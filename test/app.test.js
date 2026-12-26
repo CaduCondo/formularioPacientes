@@ -144,7 +144,7 @@ test('secretária: lê os cadastros, mas pagamento, configurações e usuários 
   assert.equal((await chamar(`POST /api/doutor/pacientes/${id}/email`, undefined, h)).status, 200);
   assert.ok((await sql("select 1 from acessos where usuario = 'rita@exemplo.com' and paciente_id = $1 and acao = 'abriu'", [id])).length);
   const uid = criado.corpo.usuarios[0].id;
-  for (const [rota, corpo] of [['GET /api/doutor/configuracoes'], ['POST /api/doutor/emails', { email: 'x@exemplo.com' }], ['DELETE /api/doutor/emails', { email: 'x@exemplo.com' }], ['PUT /api/doutor/pagamentos', { id: 'zelle', ativa: false }],
+  for (const [rota, corpo] of [['GET /api/doutor/configuracoes'], ['POST /api/doutor/emails', { email: 'x@exemplo.com' }], ['DELETE /api/doutor/emails', { email: 'x@exemplo.com' }], ['PUT /api/doutor/pagamentos', { id: 'zelle', ativa: false }], ['POST /api/doutor/square'],
     [`PUT /api/doutor/pacientes/${id}/pagamento`, { pagamento: 'pago' }], ['POST /api/doutor/usuarios', { ...SECRETARIA, email: 'outra@exemplo.com' }], [`PUT /api/doutor/usuarios/${uid}`, { ...SECRETARIA, admin: true }], [`PUT /api/doutor/usuarios/${uid}/senha`, { senha: 'outra-senha-grande' }], [`DELETE /api/doutor/usuarios/${uid}`]]) {
     assert.equal((await chamar(rota, corpo, h)).status, 403, rota);
   }
@@ -321,6 +321,27 @@ test('doutor marca como pago e desfaz; aviso repetido não refaz', async () => {
   assert.equal((await chamar('GET /api/cadastro', undefined, h)).corpo.pagamento, 'pendente');
   assert.equal((await marcar('pago')).corpo.pago_via, 'Marcado pelo doutor');
   assert.equal((await marcar('talvez')).status, 422);
+});
+test('painel: situação e teste das chaves do Square, sem mostrar o valor', async () => {
+  const s = await entrar();
+  const square = async () => (await chamar('GET /api/doutor/configuracoes', undefined, s)).corpo.square;
+  await sql("delete from acessos where usuario = 'Square'");
+  process.env.SQUARE_ACCESS_TOKEN = 'chave-secreta';
+  const q = await square();
+  assert.deepEqual(q, { SQUARE_ACCESS_TOKEN: true, SQUARE_LOCATION_ID: true, SQUARE_WEBHOOK_KEY: true, teste: false, endereco: 'https://site.exemplo/api/square/aviso', ultimoAviso: null });
+  await avisar('pedido-de-outro', {}, 'chave-errada');
+  assert.equal((await square()).ultimoAviso, null);
+  await avisar('pedido-de-outro');
+  assert.ok((await square()).ultimoAviso);
+  const testar = async () => (await chamar('POST /api/doutor/square', undefined, s)).corpo;
+  assert.equal((await testar()).ok, true);
+  for (const [chave, valor, trecho] of [['SQUARE_LOCATION_ID', 'sumiu', 'SQUARE_LOCATION_ID'], ['SQUARE_LOCATION_ID', 'reais', 'BRL'], ['SQUARE_LOCATION_ID', 'sem-cartao', 'liberada'], ['SQUARE_ACCESS_TOKEN', 'recusado', 'SQUARE_ACCESS_TOKEN'], ['SQUARE_ACCESS_TOKEN', '', 'Faltam'], ['SQUARE_URL', 'http://localhost:1', 'não respondeu']]) {
+    Object.assign(process.env, { SQUARE_ACCESS_TOKEN: 's', SQUARE_LOCATION_ID: 'L', SQUARE_URL: base, [chave]: valor });
+    const r = await testar();
+    assert.equal(r.ok, false, valor);
+    assert.ok(r.mensagem.includes(trecho), r.mensagem);
+  }
+  assert.equal((await square()).SQUARE_ACCESS_TOKEN, true);
 });
 test('sem Square configurado, avisa em vez de quebrar', async () => {
   process.env.SQUARE_ACCESS_TOKEN = '';

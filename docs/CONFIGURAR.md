@@ -30,12 +30,24 @@ O remetente é `noreply@duvoenterprise.com.br`, já verificado no Resend. Para u
 Em https://github.com/CaduCondo/formularioPacientes/settings/secrets/actions, crie `RESEND_API_KEY` e `EMAIL_PARA`.
 
 ## 4. Pagamento no Square
-O link `square.link/u/...` enviado é de **um pedido só, que já aparece como pago**: não serve para outros pacientes. O sistema cria um link para cada paciente. Quem tem acesso à conta do Square da Brain Leap precisa:
+O link `square.link/u/...` enviado é de **um pedido só, que já aparece como pago**: não serve para outros pacientes. O sistema cria um link para cada paciente e já está pronto; faltam só três chaves.
 
-1. Entrar em https://developer.squareup.com/apps e criar um aplicativo (por exemplo, "Cadastro de pacientes").
-2. Mudar para **Production** e copiar o **Access token** → variável `SQUARE_ACCESS_TOKEN`.
-3. Em **Locations**, copiar o **Location ID** → `SQUARE_LOCATION_ID`.
-4. Em **Webhooks → Subscriptions**, criar um aviso com o endereço `https://brainleap-cadastro.vercel.app/api/square/aviso` e os eventos `payment.created` e `payment.updated`. Copiar a **Signature key** → `SQUARE_WEBHOOK_KEY`.
+**Quem faz:** o dono da conta do Square da Brain Leap. A conta precisa estar liberada para receber cartão e em dólar.
+
+1. Entre em https://developer.squareup.com/apps com o mesmo login do Square.
+2. Crie um aplicativo com o nome `Cadastro de pacientes` e abra-o.
+3. No alto da página, escolha **Production** (não Sandbox).
+4. Em **Credentials**, na caixa **Production Access token**, clique em **Show** e copie → `SQUARE_ACCESS_TOKEN`.
+5. Em **Locations**, copie o **Location ID** → `SQUARE_LOCATION_ID`.
+6. Em **Webhooks → Subscriptions**, clique em **Add subscription**, com:
+   - nome: `Pagamento do paciente`
+   - endereço (URL): `https://brainleap-cadastro.vercel.app/api/square/aviso`
+   - eventos: `payment.created` e `payment.updated`
+7. Salve, clique no nome criado e, em **Signature Key**, clique em **Show** e copie → `SQUARE_WEBHOOK_KEY`.
+
+**Cuidado:** o Access token dá acesso total à conta do Square. Não mande por WhatsApp, e-mail, issue ou conversa: cole direto na Vercel ou use o compartilhamento de um gerenciador de senhas.
+
+Depois de colar as três na Vercel e publicar de novo (passo 5), abra **Área do doutor → Configurações → Pagamento com cartão pelo Square** e clique em **Testar as chaves**. O botão de cartão só aparece para o paciente com as três configuradas. O teste não confere a chave do aviso: ela está certa quando a mesma tela mostra o último aviso recebido, depois do primeiro pagamento.
 
 O endereço do aviso precisa ser exatamente esse: ele entra na conta da assinatura. Se o site ganhar domínio próprio, crie `SITE_URL` com o novo endereço e atualize o aviso no Square.
 

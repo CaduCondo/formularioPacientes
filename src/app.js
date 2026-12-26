@@ -5,7 +5,7 @@ import { sql } from './banco.js';
 import { enviarCadastro } from './email.js';
 import { alternarForma, destinatarios, formasAtivas, incluirDestinatario, removerDestinatario } from './ajustes.js';
 import { criarUsuario, editarUsuario, listarUsuarios, pedirSenhaNova, removerUsuario, trocarSenha, usarLink, usuarioDoLogin } from './usuarios.js';
-import { avisoVerdadeiro, criarLink, pagamentoConcluido } from './square.js';
+import { avisoVerdadeiro, criarLink, pagamentoConcluido, testarSquare, urlDoAviso } from './square.js';
 import { hash, iguais, lerCookie, normalizar, novoToken, senhaConfere } from './seguranca.js';
 
 const COOKIE = 'sessao';
@@ -102,6 +102,7 @@ async function pagar(req, p) {
 
 async function avisoDoSquare(req) {
   if (!avisoVerdadeiro(req.texto, req.cabecalhos['x-square-hmacsha256-signature'])) return falha(403, 'Assinatura inválida.');
+  await registrar({ usuario: 'Square' }, null, 'avisou sobre pagamento'); // o painel mostra quando chegou o último
   const pg = pagamentoConcluido(req.corpo);
   if (pg) {
     await sql("update pacientes set pagamento = 'pago', pago_em = now(), pago_via = 'Square', square_pagamento = $2 where square_pedido = $1 and square_pagamento is null",
@@ -178,7 +179,7 @@ async function listar(req) {
   const palavras = /^[\d\s()+.-]+$/.test(busca) ? [busca.replace(/\D/g, '')].filter(Boolean) : busca.split(' ').filter(Boolean);
   const situ = ['pago', 'pendente'].includes(req.query.get('pagamento')) ? req.query.get('pagamento') : null;
   const pagina = Math.min(Math.max(parseInt(req.query.get('pagina'), 10) || 1, 1), 10_000);
-  const linhas = await sql(`select id, nome, email, telefone, cadastro->'trial' as interesse, criado_em, finalizado_em, email_enviado_em, pagamento, count(*) over()::int as total
+  const linhas = await sql(`select id, nome, email, telefone, cadastro->'trial' as trial, cadastro->>'trial_outro' as condicao, criado_em, finalizado_em, email_enviado_em, pagamento, count(*) over()::int as total
     from pacientes where busca like all($1::text[]) and ($2::text is null or pagamento = $2) order by criado_em desc, id limit $3 offset $4`,
   [palavras.map((p) => `%${p.replace(/[\\%_]/g, '\\$&')}%`), situ, POR_PAGINA, (pagina - 1) * POR_PAGINA]);
   const total = linhas[0]?.total || 0;
@@ -211,7 +212,13 @@ async function reenviar(s, id) {
 }
 
 // Configurações do painel. O e-mail vai no corpo, nunca no endereço, para não ficar em log.
-const configuracoes = async () => ({ emails: await destinatarios(), formas: await formasAtivas(), usuarios: await listarUsuarios() });
+const configuracoes = async () => ({ emails: await destinatarios(), formas: await formasAtivas(), usuarios: await listarUsuarios(), square: await situacaoDoSquare() });
+/** Só diz se cada chave existe; o valor nunca sai do servidor. */
+async function situacaoDoSquare() {
+  const { token, local, chaveWebhook, url } = config().square;
+  const [ultimo] = await sql("select em from acessos where usuario = 'Square' order by id desc limit 1");
+  return { SQUARE_ACCESS_TOKEN: !!token, SQUARE_LOCATION_ID: !!local, SQUARE_WEBHOOK_KEY: !!chaveWebhook, teste: url.includes('sandbox'), endereco: urlDoAviso(), ultimoAviso: ultimo?.em || null };
+}
 const emailDoCorpo = (req) => String(req.corpo?.email || '').trim().toLowerCase();
 
 async function incluirEmail(req, s) {
@@ -302,6 +309,7 @@ async function rotear(req) {
     if (!administra(s)) return falha(403, 'Só um administrador pode fazer isso.');
     if (id && UUID.test(id) && req.metodo === 'PUT' && acao === '/pagamento') return marcarPagamento(req, s, id);
     if (rota === 'GET /api/doutor/configuracoes') return ok(await configuracoes());
+    if (rota === 'POST /api/doutor/square') return ok(await testarSquare());
     if (rota === 'POST /api/doutor/emails') return incluirEmail(req, s);
     if (rota === 'DELETE /api/doutor/emails') return removerEmail(req, s);
     if (rota === 'PUT /api/doutor/pagamentos') return mudarForma(req, s);

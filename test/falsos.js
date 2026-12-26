@@ -11,6 +11,11 @@ export function criarFalsos() {
     const responder = (status, corpo) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(corpo));
     if (req.url === '/recebidos') return responder(200, recebidos);
     if (req.url.startsWith('/pagar/')) return res.writeHead(200, { 'content-type': 'text/html' }).end('<h1>Square de teste</h1>');
+    if (req.url.startsWith('/v2/locations/')) {
+      if (req.headers.authorization === 'Bearer recusado') return responder(401, {});
+      const id = req.url.split('/').pop();
+      return id === 'sumiu' ? responder(404, {}) : responder(200, { location: { id, name: 'Local de teste', status: 'ACTIVE', currency: id === 'reais' ? 'BRL' : 'USD', capabilities: id === 'sem-cartao' ? [] : ['CREDIT_CARD_PROCESSING'] } });
+    }
     const corpo = texto ? JSON.parse(texto) : null;
     recebidos.push({ url: req.url, autorizacao: req.headers.authorization, corpo });
     if (recebidos.length > 500) recebidos.shift();

@@ -12,6 +12,7 @@ sair.addEventListener('click', async () => { await api('POST', '/doutor/sair'); 
 /** Chama a API da área; sessão vencida volta para o login. */
 async function chamar(metodo, caminho, corpo) {
   const r = await api(metodo, `/doutor${caminho}`, corpo);
+  if (r.status === 401) document.querySelector('dialog')?.close();
   if (r.status === 401) telaEntrar('Sua sessão terminou. Entre de novo.');
   return r;
 }
@@ -94,7 +95,6 @@ function icone(desenho) {
   const p = document.createElementNS(ns, 'path'); p.setAttribute('d', desenho); s.append(p);
   return s;
 }
-const seta = () => icone('M6 9l6 6 6-6');
 const lixeira = () => icone('M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5');
 
 const formulario = (titulo, form, r) => el('div', { classe: 'bloco' }, el('h2', {}, titulo),
@@ -129,29 +129,36 @@ function detalhes(p, atualizarSelo) {
   ];
 }
 
+const COLUNAS = ['Nome', 'E-mail', 'WhatsApp', 'Inclusão no seguinte trial', 'Qual condição?', 'Status/pagamento'];
+// Os papéis (role) vão escritos porque no celular o CSS muda as tabelas para cartões.
+const cabecalho = (colunas) => el('thead', { role: 'rowgroup' }, el('tr', { role: 'row' }, colunas.map((t) => el('th', { role: 'columnheader', scope: 'col' }, t))));
+
 function item(p) {
-  const id = `p-${p.id}`;
-  const area = el('div', { classe: 'expandido', id, hidden: true });
-  const situacao = el('span', {}, selo(p));
-  const botao = el('button', { classe: 'linha', type: 'button', 'aria-expanded': 'false', 'aria-controls': id, onclick: async () => {
-    const abrir = area.hidden;
-    area.hidden = !abrir;
-    botao.setAttribute('aria-expanded', String(abrir));
-    if (!abrir) return;
-    if (!area.hasChildNodes()) area.textContent = 'Carregando...';
-    const r = await chamar('GET', `/pacientes/${p.id}`);
-    if (r.ok) area.replaceChildren(...detalhes(r.dados, (novo) => situacao.replaceChildren(selo(novo))));
-    else area.replaceChildren(el('p', { classe: 'aviso' }, r.dados.erro));
-  } },
-  el('span', {}, el('strong', {}, p.nome), el('small', {}, `${(p.interesse || []).join(', ')}. ${dataHora(p.criado_em)}`)),
-  el('span', { classe: 'contatos' }, el('small', {}, p.email), el('small', {}, p.telefone)),
-  situacao, seta());
-  return el('li', {}, botao, area);
+  const situacao = el('td', { role: 'cell' }, selo(p));
+  const nome = el('button', { classe: 'abrir', type: 'button', 'aria-haspopup': 'dialog' }, p.nome);
+  const celula = (i, texto) => el('td', { role: 'cell', 'data-rotulo': COLUNAS[i].replace(/([^?])$/, '$1:'), classe: texto ? undefined : 'sem' }, texto || 'Não se aplica');
+  return el('tr', { role: 'row', classe: 'clicavel', onclick: (e) => {
+    if (!e.target.closest('button') && String(window.getSelection())) return; // só copiando o texto
+    janela(p, (novo) => situacao.replaceChildren(selo(novo)));
+  } }, el('td', { role: 'cell' }, nome), celula(1, p.email), celula(2, p.telefone), celula(3, (p.trial || []).join(', ')), celula(4, p.condicao), situacao);
+}
+
+/** Dados e botões de um paciente, em uma janela por cima da lista. Esc, "Fechar" e o clique fora fecham. */
+async function janela(p, atualizarSelo) {
+  const corpo = el('div', { classe: 'expandido' }, 'Carregando...');
+  const caixa = el('dialog', { classe: 'janela', 'aria-labelledby': 'janela-titulo', onclose: () => caixa.remove(), onclick: (e) => { if (e.target === caixa) caixa.close(); } },
+    el('div', { classe: 'janela-topo' }, el('h2', { id: 'janela-titulo' }, p.nome), el('button', { classe: 'botao claro pequeno', type: 'button', onclick: () => caixa.close() }, 'Fechar')), corpo);
+  document.body.append(caixa);
+  caixa.showModal();
+  const r = await chamar('GET', `/pacientes/${p.id}`);
+  corpo.replaceChildren(...(r.ok ? detalhes(r.dados, atualizarSelo) : [el('p', { classe: 'aviso', role: 'alert' }, r.dados.erro)]));
 }
 
 function telaPacientes() {
   sair.hidden = false;
-  const lista = el('ul', { classe: 'lista', 'aria-label': 'Pacientes' });
+  const lista = el('tbody', { role: 'rowgroup' });
+  const tabela = el('table', { classe: 'tabela pacientes', role: 'table', 'aria-label': 'Pacientes' }, cabecalho(COLUNAS), lista);
+  const semLinhas = (texto) => el('tr', { role: 'row' }, el('td', { role: 'cell', colspan: COLUNAS.length, classe: 'vazio' }, texto));
   const contagem = el('p', { role: 'status' });
   const paginas = el('div', { classe: 'paginas' });
   const busca = el('input', { type: 'search', id: 'busca', placeholder: 'Nome, e-mail ou telefone', 'aria-label': 'Pesquisar paciente', autocomplete: 'off' });
@@ -161,11 +168,11 @@ function telaPacientes() {
     const meu = ++pedido; // resposta atrasada de uma busca antiga não pode cobrir a nova
     const r = await chamar('GET', `/pacientes?${new URLSearchParams({ busca: busca.value, pagamento: filtro.value, pagina })}`);
     if (meu !== pedido || r.status === 401) return;
-    if (!r.ok) { lista.replaceChildren(el('li', { classe: 'vazio' }, r.dados.erro)); contagem.textContent = ''; return; }
+    if (!r.ok) { lista.replaceChildren(semLinhas(r.dados.erro)); contagem.textContent = ''; return; }
     const { pacientes, total, paginas: n } = r.dados;
     contagem.textContent = total === 1 ? '1 paciente' : `${total} pacientes`;
     lista.replaceChildren(...(pacientes.length ? pacientes.map(item)
-      : [el('li', { classe: 'vazio' }, busca.value || filtro.value ? 'Nenhum paciente encontrado. Tente outro nome ou limpe os filtros.' : 'Os pacientes aparecem aqui assim que se cadastrarem.')]));
+      : [semLinhas(busca.value || filtro.value ? 'Nenhum paciente encontrado. Tente outro nome ou limpe os filtros.' : 'Os pacientes aparecem aqui assim que se cadastrarem.')]));
     paginas.replaceChildren(...(n > 1 ? [
       el('button', { classe: 'botao claro pequeno', type: 'button', disabled: pagina <= 1, onclick: () => carregar(pagina - 1) }, 'Anterior'),
       `Página ${pagina} de ${n}`,
@@ -175,7 +182,7 @@ function telaPacientes() {
   busca.addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(carregar, 250); });
   filtro.addEventListener('change', () => carregar());
   tela.className = 'painel';
-  tela.replaceChildren(el('div', { classe: 'painel-topo' }, el('h1', {}, 'Pacientes'), contagem, admin && el('button', { classe: 'botao claro pequeno', type: 'button', onclick: telaConfiguracoes }, 'Configurações')), el('div', { classe: 'filtros' }, busca, filtro), lista, paginas);
+  tela.replaceChildren(el('div', { classe: 'painel-topo' }, el('h1', {}, 'Pacientes'), contagem, admin && el('button', { classe: 'botao claro pequeno', type: 'button', onclick: telaConfiguracoes }, 'Configurações')), el('div', { classe: 'filtros' }, busca, filtro), tabela, paginas);
   carregar();
 }
 
@@ -245,10 +252,9 @@ async function telaConfiguracoes() {
   const [senha, dSenha] = campoSenha('u-senha', 'Senha (12 caracteres ou mais)');
   const criar = el('button', { classe: 'botao', type: 'submit' }, 'Criar acesso');
   const dica = el('p', { classe: 'explica' }, 'Selecione uma linha para editar o cadastro.');
-  // Os papéis (role) vão escritos porque no celular o CSS muda a tabela para cartões.
   const corpo = el('tbody', { role: 'rowgroup' });
-  const tabela = el('table', { classe: 'usuarios', role: 'table', 'aria-labelledby': 'usuarios-titulo' },
-    el('thead', { role: 'rowgroup' }, el('tr', { role: 'row' }, ['Nome', 'E-mail/login', 'Tipo de acesso', 'Ações'].map((t) => el('th', { role: 'columnheader', scope: 'col' }, t)))), corpo);
+  const tabela = el('table', { classe: 'tabela', role: 'table', 'aria-labelledby': 'usuarios-titulo' },
+    cabecalho(['Nome', 'E-mail/login', 'Tipo de acesso', 'Ações']), corpo);
 
   /** Chama, mostra o resultado e devolve se deu certo. */
   async function mudar(metodo, caminho, dados, sucesso) {
@@ -260,7 +266,7 @@ async function telaConfiguracoes() {
   let fechar = () => {}; // fecha o que estiver aberto embaixo de uma linha: só um por vez
   function linhaDoUsuario(u) {
     const abrirFicha = el('button', { classe: 'abrir', type: 'button', id: `abrir-${u.id}`, 'aria-expanded': 'false', 'aria-label': `${u.nome}: editar cadastro` }, u.nome);
-    const linha = el('tr', { role: 'row', classe: 'usuario', onclick: (e) => {
+    const linha = el('tr', { role: 'row', classe: 'clicavel', onclick: (e) => {
       const botao = e.target.closest('button');
       if ((botao && botao !== abrirFicha) || (!botao && String(window.getSelection()))) return; // outro botão, ou só copiando o texto
       abrir('editar');
@@ -325,6 +331,27 @@ async function telaConfiguracoes() {
     criar.disabled = false;
   }
 
+  // ---------- Square ----------
+  function blocoDoSquare(q) {
+    const chaves = ['SQUARE_ACCESS_TOKEN', 'SQUARE_LOCATION_ID', 'SQUARE_WEBHOOK_KEY'];
+    const falta = chaves.filter((c) => !q[c]);
+    const testar = el('button', { classe: 'botao claro pequeno', type: 'button', onclick: async () => {
+      testar.disabled = true;
+      const x = await chamar('POST', '/square');
+      testar.disabled = false;
+      const bom = x.ok && x.dados.ok;
+      const texto = x.ok ? x.dados.mensagem : x.dados.erro;
+      avisar(bom ? '' : texto); feito.textContent = bom ? texto : '';
+    } }, 'Testar as chaves');
+    return el('section', { classe: 'bloco' }, el('h2', {}, 'Pagamento com cartão pelo Square'),
+      el('p', { classe: 'explica' }, falta.length ? 'Falta ligar. As chaves são coladas na Vercel, nunca aqui. Enquanto isso, o paciente combina o pagamento pelo WhatsApp.' : 'Ligado. Cada paciente recebe um link próprio, e o pagamento muda o status para pago.'),
+      q.teste && el('p', { classe: 'aviso' }, 'O Square está em modo de teste (Sandbox): nenhum pagamento é de verdade.'),
+      el('ul', { classe: 'emails', 'aria-label': 'Chaves do Square' }, chaves.map((c) => el('li', {}, el('span', {}, c.split('_').flatMap((x, i) => (i ? ['_', el('wbr'), x] : [x]))), el('span', { classe: `selo${q[c] ? ' pago' : ''}` }, q[c] ? 'Configurada' : 'Falta')))),
+      el('p', { classe: 'explica' }, 'Endereço para o aviso de pagamento (Webhook): ', el('strong', { classe: 'endereco' }, q.endereco)),
+      el('p', { classe: 'explica' }, q.ultimoAviso ? `Último aviso recebido do Square em ${dataHora(q.ultimoAviso)}.` : 'Nenhum aviso recebido do Square ainda.'),
+      el('div', { classe: 'botoes' }, testar));
+  }
+
   tela.className = 'painel';
   tela.replaceChildren(
     el('div', { classe: 'painel-topo' }, el('h1', { tabindex: '-1' }, 'Configurações'), el('button', { classe: 'botao claro pequeno', type: 'button', onclick: telaPacientes }, 'Voltar para pacientes')),
@@ -339,7 +366,8 @@ async function telaConfiguracoes() {
         el('h3', { id: 'usuarios-titulo', tabindex: '-1' }, 'Usuários cadastrados'), dica, tabela),
       el('section', { classe: 'bloco' }, el('h2', {}, 'Formas de pagamento'),
         el('p', { classe: 'explica' }, 'As ligadas aparecem na página inicial, nos termos e no fim do cadastro. O botão de pagar com cartão some quando crédito e débito estão desligados.'),
-        el('div', { classe: 'chaves' }, FORMAS_PAGAMENTO.map((f) => chave(f, r.dados.formas))))]));
+        el('div', { classe: 'chaves' }, FORMAS_PAGAMENTO.map((f) => chave(f, r.dados.formas)))),
+      blocoDoSquare(r.dados.square)]));
   if (r.ok) { pintarEmails(r.dados.emails); pintarUsuarios(r.dados.usuarios); } else avisar(r.dados.erro);
   tela.querySelector('h1').focus({ preventScroll: true });
   window.scrollTo(0, 0);

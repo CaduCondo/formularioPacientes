@@ -13,7 +13,10 @@ export async function criarLink(p) {
     body: JSON.stringify({
       idempotency_key: p.id, // dois cliques devolvem o mesmo link
       quick_pay: { name: 'Consultoria em pesquisa clínica (3 meses)', price_money: { amount: VALOR_CENTAVOS, currency: MOEDA }, location_id: c.square.local },
-      checkout_options: { redirect_url: `${c.siteUrl}/cadastro` },
+      checkout_options: {
+        redirect_url: `${c.siteUrl}/cadastro?pago=1`,
+        accepted_payment_methods: { apple_pay: true, google_pay: true, bank_account: false }, // débito em conta demora dias para confirmar
+      },
       pre_populated_data: { buyer_email: p.email },
       payment_note: `Cadastro ${p.id}`,
     }),
@@ -23,6 +26,23 @@ export async function criarLink(p) {
   const { payment_link: l } = await r.json();
   if (!l?.url || !l?.order_id) throw new Error('Square não devolveu o link');
   return { url: l.url, pedido: l.order_id };
+}
+
+/** Pergunta ao Square se as chaves servem, sem criar cobrança. Devolve o que mostrar no painel. */
+export async function testarSquare() {
+  const c = config().square;
+  if (!c.token || !c.local) return { ok: false, mensagem: 'Faltam chaves do Square na Vercel.' };
+  let r;
+  try {
+    r = await fetch(`${c.url}/v2/locations/${encodeURIComponent(c.local)}`, { headers: { authorization: `Bearer ${c.token}`, 'square-version': VERSAO }, signal: AbortSignal.timeout(10_000) });
+  } catch { return { ok: false, mensagem: 'O Square não respondeu. Tente de novo em alguns minutos.' }; }
+  if (r.status === 401) return { ok: false, mensagem: 'O Square recusou a chave SQUARE_ACCESS_TOKEN. Copie de novo o Access token, na aba Production.' };
+  if (!r.ok) return { ok: false, mensagem: `O Square não achou o local (resposta ${r.status}). Confira SQUARE_LOCATION_ID.` };
+  const { location: l } = await r.json();
+  if (l?.status !== 'ACTIVE') return { ok: false, mensagem: 'Este local está inativo no Square.' };
+  if (l.currency !== MOEDA) return { ok: false, mensagem: `Este local recebe em ${l.currency}, e a consultoria é cobrada em ${MOEDA}.` };
+  if (!l.capabilities?.includes('CREDIT_CARD_PROCESSING')) return { ok: false, mensagem: 'A conta do Square ainda não está liberada para receber cartão. Termine a ativação no Square.' };
+  return { ok: true, mensagem: `Tudo certo: o Square respondeu pelo local "${l.name}".` };
 }
 
 export const urlDoAviso = () => `${config().siteUrl}/api/square/aviso`;

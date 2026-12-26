@@ -82,6 +82,7 @@ When('eu completo a pré-triagem como {string}', async ({ page, ctx }, genero) =
   expect(secoes).toHaveLength(10); // 11 seções menos a de saúde sexual que não se aplica
   for (const [i, s] of secoes.entries()) {
     await etapa(page, s.titulo);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     await preencher(page, s, r);
     await botao(page, i === secoes.length - 1 ? 'Enviar respostas' : 'Continuar').click();
   }
@@ -136,13 +137,24 @@ When('eu pesquiso esse paciente sem acento', async ({ page, ctx }) => {
   await expect(page.getByRole('status').first()).toHaveText('1 paciente');
 });
 When('eu pesquiso por {string}', async ({ page }, texto) => { await page.getByLabel('Pesquisar paciente').fill(texto); });
-When('eu clico no paciente', async ({ page, ctx }) => { await page.getByRole('button', { name: ctx.nome }).click(); await expect(page.locator('.bloco').first()).toBeVisible(); });
+When('eu clico no paciente', async ({ page, ctx }) => { await page.getByRole('row').filter({ hasText: ctx.nome }).getByRole('cell').nth(1).click(); await expect(page.getByRole('dialog', { name: ctx.nome })).toBeVisible(); await expect(page.locator('.bloco').first()).toBeVisible(); });
 Then('vejo as respostas dos dois formulários', async ({ page }) => {
   await expect(page.locator('.bloco')).toHaveCount(2);
   await expect(page.locator('.bloco').first()).toContainText('Rua das Flores, 10');
   await expect(page.locator('.bloco').last()).toContainText('Queda de bicicleta');
 });
-Then('o paciente aparece como {string}', async ({ page }, texto) => { await expect(page.locator('.linha .selo')).toHaveText(texto); });
+Then('o paciente aparece como {string}', async ({ page }, texto) => { await expect(page.locator('.pacientes .selo')).toHaveText(texto); });
+Given('que existe um paciente com outra condição, {string}', async ({ request, ctx }, condicao) => { await criarPaciente(request, ctx, { cadastro: { trial: ['Epilepsia', 'Outro'], trial_outro: condicao } }); });
+Then('a lista tem as colunas {string}', async ({ page }, colunas) => { await expect(page.getByRole('table', { name: 'Pacientes' }).getByRole('columnheader')).toHaveText(colunas.split(', ')); });
+Then('a linha do paciente mostra {string}, {string} e {string}', async ({ page, ctx }, trial, condicao, status) => {
+  await expect(page.getByRole('row').filter({ hasText: ctx.nome }).getByRole('cell')).toHaveText([ctx.nome, ctx.email, cadastro().telefone, trial, condicao, status]);
+});
+Then('a janela do paciente fecha', async ({ page }) => { await expect(page.getByRole('dialog')).toHaveCount(0); });
+Then('vejo que as três chaves do Square estão configuradas', async ({ page }) => { await expect(page.getByRole('list', { name: 'Chaves do Square' }).getByText('Configurada')).toHaveCount(3); });
+Then('nenhum texto ou campo passa da borda', async ({ page }) => {
+  const fora = await page.evaluate(() => [...document.querySelectorAll('.papel *')].filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth && !e.closest('.isca') && getComputedStyle(e).display !== 'inline').map((e) => `${e.tagName}.${e.className}`));
+  expect(fora).toEqual([]);
+});
 Then('o HTML aparece como texto e nada é executado', async ({ page }) => {
   await expect(page.getByText(HTML).first()).toBeVisible();
   expect(await page.evaluate(() => window.invadido)).toBeUndefined();

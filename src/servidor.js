@@ -20,7 +20,7 @@ if (!process.env.DATABASE_URL) {
   usarBanco(pasta === 'memoria' ? new PGlite() : new PGlite(pasta));
 }
 
-const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
+const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 // Os mesmos cabeçalhos de segurança da produção, para um erro de CSP aparecer já nos testes.
 const regras = JSON.parse(readFileSync(path.join(raiz, 'vercel.json'), 'utf8')).headers.map((h) => ({ re: new RegExp(`^${h.source}$`), pares: h.headers.map((x) => [x.key, x.value]) }));
 
