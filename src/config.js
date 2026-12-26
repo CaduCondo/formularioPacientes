@@ -31,7 +31,7 @@ export function situacao(para = config().email.para) {
   return {
     login: senhaAceitavel(c.admin),
     email: !!(c.email.chave && para.length),
-    pagamento: !!(c.square.token && c.square.local),
+    pagamento: !!(c.square.token && c.square.local && c.square.chaveWebhook), // sem o aviso, o pago não apareceria no painel
     avisoDePagamento: !!c.square.chaveWebhook,
   };
 }

@@ -10,7 +10,26 @@ Funcionalidade: Área do doutor
     E eu clico no paciente
     Então vejo as respostas dos dois formulários
     Quando eu clico no botão "Marcar como pago"
+    E eu clico no botão "Fechar"
     Então o paciente aparece como "Pago"
+
+  @sanity
+  Cenário: Lista de pacientes em colunas
+    Dado que existe um paciente com outra condição, "Ataxia"
+    Quando eu entro na área do doutor
+    E eu pesquiso esse paciente sem acento
+    Então a lista tem as colunas "Nome, E-mail, WhatsApp, Inclusão no seguinte trial, Qual condição?, Status/pagamento"
+    E a linha do paciente mostra "Epilepsia, Outro", "Ataxia" e "Pagamento pendente"
+    Quando eu clico no paciente
+    E eu clico no botão "Fechar"
+    Então a janela do paciente fecha
+
+  Cenário: Testar as chaves do Square
+    Quando eu entro na área do doutor
+    E eu clico no botão "Configurações"
+    Então vejo que as três chaves do Square estão configuradas
+    Quando eu clico no botão "Testar as chaves"
+    Então vejo "Tudo certo: o Square respondeu"
 
   Cenário: Senha errada
     Quando eu tento entrar com a senha errada

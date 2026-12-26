@@ -22,10 +22,20 @@ Funcionalidade: Uso no celular
     E eu começo a pré-triagem
     E eu completo a pré-triagem como "Feminino"
     Então vejo "Cadastro concluído"
+    E nenhum texto ou campo passa da borda
     E não há rolagem lateral
 
   Cenário: Configurações pelo celular
     Quando eu entro na área do doutor
     E eu clico no botão "Configurações"
     Então vejo "Quem recebe os cadastros"
+    E não há rolagem lateral
+
+  Cenário: Lista de pacientes pelo celular
+    Dado que existe um paciente com cadastro completo
+    Quando eu entro na área do doutor
+    E eu pesquiso esse paciente sem acento
+    Então não há rolagem lateral
+    Quando eu clico no paciente
+    Então vejo as respostas dos dois formulários
     E não há rolagem lateral

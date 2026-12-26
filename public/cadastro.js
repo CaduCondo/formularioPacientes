@@ -7,6 +7,7 @@ const WHATSAPP = 'https://wa.me/13212768186';
 // O rascunho vive só nesta aba (sessionStorage): some ao fechar, bom para computador compartilhado.
 const inicial = () => ({ token: '', fase: 'cadastro', passo: 0, cadastro: {}, triagem: null });
 let estado = inicial();
+let voltouDoSquare = new URLSearchParams(window.location.search).has('pago');
 try { estado = { ...estado, ...JSON.parse(sessionStorage.getItem('cadastro') || '{}') }; } catch { /* rascunho ilegível: começa do zero */ }
 const guardar = () => { try { sessionStorage.setItem('cadastro', JSON.stringify(estado)); } catch { /* navegador sem armazenamento */ } };
 const chamar = (metodo, caminho, corpo) => api(metodo, caminho, corpo, estado.token ? { 'x-cadastro': estado.token } : {});
@@ -14,6 +15,15 @@ const chamar = (metodo, caminho, corpo) => api(metodo, caminho, corpo, estado.to
 function irPara(fase, passo = 0) { Object.assign(estado, { fase, passo }); guardar(); desenhar(); }
 
 // ---------- Campos ----------
+/** "US$ 320" nunca fica com o cifrão em uma linha e o número em outra. */
+const semQuebra = (t) => t.replaceAll('US$ ', 'US$\u00a0');
+/** Como as opções se arrumam: lista de uma coluna, de duas, ou respostas curtas lado a lado. */
+function arranjo(c, opcoes) {
+  if (c.tipo === 'escala') return 'escala';
+  const maior = Math.max(...opcoes.map((o) => o.length));
+  if (c.tipo === 'unica') return `curtas${opcoes.length === 3 ? (maior > 7 ? ' empilha' : ' tres') : ''}`;
+  return c.tipo === 'multipla' && maior <= 36 ? 'duas' : 'coluna';
+}
 function campo(c, r, erros, redesenhar) {
   const id = `c-${c.id}`;
   const erro = erros[c.id];
@@ -22,6 +32,7 @@ function campo(c, r, erros, redesenhar) {
   const mudou = (v) => { r[c.id] = v; guardar(); };
   const comuns = { id, name: c.id, 'aria-describedby': descreve, 'aria-invalid': erro ? 'true' : undefined, 'aria-required': c.obrigatorio ? 'true' : undefined, autocomplete: c.auto || 'off' };
   const entrada = (extra) => el('input', { ...comuns, value: r[c.id] || '', oninput: (e) => mudou(e.target.value), ...extra });
+  const ajuda = c.ajuda && el('p', { classe: 'ajuda', id: `${id}-ajuda` }, c.ajuda);
   let corpo;
 
   if (c.tipo === 'longo') corpo = el('textarea', { ...comuns, maxlength: 2000, value: r[c.id] || '', oninput: (e) => mudou(e.target.value) });
@@ -42,8 +53,8 @@ function campo(c, r, erros, redesenhar) {
         } else mudou(o);
         redesenhar(e.target.id);
       },
-    }), el('span', {}, o)));
-    corpo = [el('div', { classe: `opcoes${varios ? ' coluna' : ''}${c.tipo === 'escala' ? ' escala' : ''}` }, caixas)];
+    }), el('span', {}, semQuebra(o))));
+    corpo = [el('div', { classe: `opcoes ${arranjo(c, opcoes)}` }, caixas)];
     if (c.tipo === 'escala') corpo.push(el('div', { classe: 'extremos' }, el('span', {}, 'Nenhum impacto'), el('span', {}, 'Impacto máximo')));
   } else {
     const tipos = { email: { type: 'email' }, tel: { type: 'tel' }, data: { type: 'date', min: '1900-01-01', max: new Date().toISOString().slice(0, 10) }, ano: { inputmode: 'numeric', maxlength: 4 }, numero: { inputmode: 'decimal', maxlength: 6 } };
@@ -54,18 +65,16 @@ function campo(c, r, erros, redesenhar) {
       corpo = el('div', { classe: 'com-unidade' }, corpo, u);
     }
     if (c.id === 'altura') {
-      const conv = el('p', { classe: 'ajuda', 'aria-live': 'polite' });
-      const mostrar = () => { const n = Number(String(r.altura || '').replace(',', '.')); conv.textContent = n >= c.min && n <= c.max ? `Equivale a ${pesEPolegadas(n)}.` : ''; };
+      const mostrar = () => { const n = Number(String(r.altura || '').replace(',', '.')); ajuda.textContent = n >= c.min && n <= c.max ? `Equivale a ${pesEPolegadas(n)}.` : c.ajuda; };
+      ajuda.setAttribute('aria-live', 'polite');
       corpo.addEventListener('input', mostrar); mostrar();
-      corpo = [corpo, conv];
     }
   }
 
-  const rotulo = [c.rotulo, c.obrigatorio && el('span', { classe: 'obrigatorio' }, ' *')];
-  return el(grupo ? 'fieldset' : 'div', { classe: `campo${c.meia ? ' meia' : ''}${erro ? ' com-erro' : ''}`, 'data-campo': c.id, 'aria-describedby': grupo ? descreve : undefined },
+  const rotulo = [c.rotulo, c.obrigatorio && el('span', { classe: 'obrigatorio' }, '\u00a0*')];
+  return el(grupo ? 'fieldset' : 'div', { classe: `campo${c.meia ? ' meia' : ''}${c.terco ? ' terco' : ''}${erro ? ' com-erro' : ''}`, 'data-campo': c.id, 'aria-describedby': grupo ? descreve : undefined },
     grupo ? el('legend', {}, rotulo) : el('label', { for: id }, rotulo),
-    c.ajuda && el('p', { classe: 'ajuda', id: `${id}-ajuda` }, c.ajuda),
-    corpo,
+    grupo && ajuda, corpo, !grupo && ajuda, // embaixo da caixa de texto, para as caixas da mesma linha ficarem alinhadas
     c.detalhe && r[c.id]?.length > 0 && el('input', { classe: 'detalhe', name: `${c.id}_detalhe`, id: `${id}-detalhe`, maxlength: 1000, placeholder: 'Quer explicar melhor? (opcional)', 'aria-label': `Detalhes: ${c.rotulo}`, autocomplete: 'off', value: r[`${c.id}_detalhe`] || '', oninput: (e) => { r[`${c.id}_detalhe`] = e.target.value; guardar(); } }),
     erro && el('p', { classe: 'erro', id: `${id}-erro` }, erro));
 }
@@ -83,15 +92,15 @@ const termos = () => el('div', { classe: 'termos' },
   el('p', {}, 'O serviço de consultoria em ensaios clínicos (Clinical Trial Consulting Service) oferecido pela Brain Leap Consulting LLC tem como objetivo conectar pacientes a centros de pesquisa clínica, identificando oportunidades de participação em estudos científicos relacionados à sua condição de saúde.'),
   el('h2', {}, 'O que está incluído'),
   el('ul', {},
-    el('li', {}, 'Atendimento inicial: avaliação do perfil clínico do paciente, do histórico da doença e das informações relevantes para identificar potenciais ensaios clínicos.'),
-    el('li', {}, 'Busca personalizada: pesquisa de ensaios clínicos com recrutamento ativo, direcionada à patologia e às características clínicas de cada paciente.'),
-    el('li', {}, 'Cadastro e encaminhamento: auxílio no cadastramento do paciente junto aos centros de pesquisa e às plataformas de recrutamento.')),
+    el('li', {}, el('strong', {}, 'Atendimento inicial:'), ' avaliação do perfil clínico do paciente, do histórico da doença e das informações relevantes para identificar potenciais ensaios clínicos.'),
+    el('li', {}, el('strong', {}, 'Busca personalizada:'), ' pesquisa de ensaios clínicos com recrutamento ativo, direcionada à patologia e às características clínicas de cada paciente.'),
+    el('li', {}, el('strong', {}, 'Cadastro e encaminhamento:'), ' auxílio no cadastramento do paciente junto aos centros de pesquisa e às plataformas de recrutamento.')),
   el('h2', {}, 'Condições de participação nos ensaios clínicos'),
   el('p', {}, 'A contratação deste serviço e o cadastramento do paciente não garantem sua convocação, elegibilidade ou inclusão em qualquer ensaio clínico.'),
   el('p', {}, 'A seleção dos participantes é de responsabilidade exclusiva das instituições de pesquisa e dos pesquisadores responsáveis por cada estudo, de acordo com os critérios de inclusão e exclusão de seus protocolos.'),
   el('p', {}, 'A Brain Leap Consulting LLC atua como prestadora de serviços de consultoria, não possuindo poder decisório sobre a seleção dos participantes nem garantindo acesso a tratamentos experimentais ou resultados terapêuticos.'),
   el('h2', {}, 'Investimento e formas de pagamento'),
-  el('p', {}, `O valor total do serviço, incluindo o atendimento inicial, a busca personalizada e o cadastramento do paciente, é de ${VALOR_CONSULTORIA} (trezentos e vinte dólares americanos) pelo período de 3 meses. O pagamento pode ser feito por `, formasNosTermos(), '.'),
+  el('p', {}, semQuebra(`O valor total do serviço, incluindo o atendimento inicial, a busca personalizada e o cadastramento do paciente, é de ${VALOR_CONSULTORIA}`), ' (trezentos e vinte dólares americanos) pelo período de 3 meses. O pagamento pode ser feito por ', formasNosTermos(), '.'),
   el('p', {}, 'O valor refere-se exclusivamente à consultoria, e não à participação em ensaios clínicos, e independe de eventual aprovação, convocação ou inclusão do paciente em qualquer estudo.'),
   el('p', {}, el('a', { href: '/privacidade', target: '_blank' }, 'Ler a política de privacidade')));
 
@@ -138,13 +147,15 @@ function telaFormulario(form, numero) {
     estado.passo = Math.min(estado.passo, total() - 1);
     const secao = secoesVisiveis(form, r)[estado.passo];
     const ultimo = estado.passo === total() - 1;
-    const onde = `Formulário ${numero} de 2: ${form.titulo}. Etapa ${estado.passo + 1} de ${total()}`;
+    const etapa = `Etapa ${estado.passo + 1} de ${total()}`;
     mostrar(
-      el('div', { classe: 'andamento' }, el('p', {}, onde), el('progress', { max: total(), value: estado.passo + 1, 'aria-label': onde })),
+      el('div', { classe: 'andamento' }, el('p', {}, el('span', {}, el('small', {}, `Formulário ${numero} de 2`), form.titulo), el('span', { classe: 'etapa' }, etapa)),
+        el('progress', { max: total(), value: estado.passo + 1, 'aria-label': `${form.titulo}: ${etapa}` })),
       el('form', { classe: 'papel', novalidate: true, onsubmit: continuar },
         titulo(secao.titulo),
         secao.intima && el('p', { classe: 'explica' }, 'Estas perguntas são íntimas e opcionais. Responda só o que se sentir à vontade.'),
         secao.id === 'dor' && r.dor === 'Sim' && el('p', { classe: 'explica' }, 'Nas perguntas de 0 a 6, 0 é nenhum impacto e 6 é o impacto máximo.'),
+        !secao.termos && secao.campos.some((c) => c.obrigatorio) && el('p', { classe: 'explica' }, 'Os campos com ', el('span', { classe: 'obrigatorio' }, '*'), ' são obrigatórios.'),
         secao.termos && termos(),
         el('div', { classe: 'campos' }, camposVisiveis(secao, r).map((c) => campo(c, r, erros, (id) => pintar(false, id)))),
         form === CADASTRO && el('label', { classe: 'isca', 'aria-hidden': 'true' }, 'Não preencha', el('input', { name: 'site', tabindex: '-1', autocomplete: 'off' })),
@@ -189,13 +200,22 @@ function telaIntervalo() {
 /** Terminou: apaga as respostas do navegador e fica só a chave para acompanhar o pagamento. */
 function concluir() { estado = { ...inicial(), token: estado.token, fase: 'fim' }; guardar(); desenhar(); }
 
+const TENTATIVAS = 6;
+function esquecerRetorno() { voltouDoSquare = false; window.history.replaceState(null, '', window.location.pathname); }
+
+/** Voltou do Square em outra aba ou aparelho: aqui não há o cadastro, mas a pessoa não pode achar que precisa recomeçar. */
+function telaRetorno() {
+  mostrar(el('div', { classe: 'papel' }, titulo('Recebemos seu retorno do Square'),
+    el('p', { classe: 'explica' }, 'Se o pagamento foi concluído, o Square nos avisa e o seu cadastro é atualizado. Não é preciso preencher nem pagar de novo.'),
+    el('div', { classe: 'navegar' }, el('a', { classe: 'botao claro', href: '/' }, 'Voltar ao início'), el('a', { classe: 'botao', href: WHATSAPP, target: '_blank', rel: 'noopener' }, 'Falar no WhatsApp'))));
+}
+
 async function telaFim(tentativa = 0) {
   const r = await chamar('GET', '/cadastro');
   if (r.status === 404) { estado = inicial(); guardar(); return desenhar(); }
   const pago = r.dados.pagamento === 'pago';
   const online = r.dados.pagamentoOnline;
   const combinar = fraseDasFormas((r.dados.formas || []).filter((id) => !online || !FORMAS_PAGAMENTO.find((f) => f.id === id)?.cartao));
-  const comoPagar = `Três meses de consultoria. ${online ? 'O cartão é pago na página segura do Square.' : ''}${combinar && (online ? ` Para ${combinar}, fale conosco.` : `Fale conosco pelo WhatsApp para combinar o pagamento por ${combinar}.`)}`;
   const aviso = el('div', { role: 'alert' });
   async function pagar(e) {
     e.target.disabled = true;
@@ -207,23 +227,29 @@ async function telaFim(tentativa = 0) {
   const conversar = (classe, texto) => el('a', { classe, href: WHATSAPP, target: '_blank', rel: 'noopener' }, texto);
   mostrar(el('div', { classe: 'papel' },
     titulo('Cadastro concluído'),
-    el('p', { classe: 'explica' }, 'Recebemos suas respostas. O próximo passo é a avaliação inicial via Zoom, que combinaremos com você pelo telefone ou e-mail informado.'),
-    !r.ok ? el('p', { classe: 'aviso', role: 'alert' }, r.dados.erro) : el('div', { classe: 'pagar' },
-      el('h2', {}, pago ? 'Pagamento confirmado' : 'Pagamento da consultoria'),
-      pago ? el('p', {}, 'Recebemos seu pagamento. Obrigado!') : [
-        el('p', { classe: 'preco' }, 'US$ 320'),
-        el('p', {}, comoPagar),
-        aviso,
-        el('div', { classe: 'acoes' }, r.dados.pagamentoOnline && el('button', { classe: 'botao', type: 'button', onclick: pagar }, 'Pagar com cartão'),
-          conversar(`botao${r.dados.pagamentoOnline ? ' claro' : ''}`, 'Falar no WhatsApp'))]),
+    el('p', { classe: 'explica' }, 'Recebemos suas respostas. O próximo passo é a avaliação inicial via Zoom, que combinaremos com você pelo WhatsApp ou e-mail informado.'),
+    !r.ok ? el('p', { classe: 'aviso', role: 'alert' }, r.dados.erro)
+      : pago ? el('div', { classe: 'pagar confirmado', role: 'status' }, el('h2', {}, 'Pagamento confirmado'), el('p', {}, 'Recebemos seu pagamento. Obrigado!'))
+        : el('div', { classe: 'pagar' },
+          el('div', { classe: 'resumo' },
+            el('div', {}, el('h2', {}, 'Pagamento da consultoria'), el('p', {}, 'Consultoria em pesquisa clínica por 3 meses')),
+            el('p', { classe: 'preco' }, semQuebra(VALOR_CONSULTORIA))),
+          voltouDoSquare && online && el('p', { classe: 'conferindo', role: 'status' }, tentativa < TENTATIVAS ? 'Estamos confirmando seu pagamento com o Square. Se você pagou, esta página se atualiza sozinha.' : 'A confirmação ainda não chegou. Se você já pagou, não pague de novo: avisaremos assim que ela chegar.'),
+          aviso,
+          online && el('div', { classe: 'cartao' }, el('button', { classe: 'botao', type: 'button', onclick: pagar }, 'Pagar com cartão'),
+            el('p', { classe: 'ajuda' }, 'O pagamento abre na página segura do Square. Os dados do cartão não passam por este site.')),
+          el('div', { classe: 'outras' },
+            el('p', {}, combinar ? `Para pagar por ${combinar}, fale conosco.` : 'Se tiver dúvidas sobre o pagamento, fale conosco.'),
+            conversar(`botao${online ? ' claro' : ''}`, 'Falar no WhatsApp'))),
     el('div', { classe: 'navegar' }, el('a', { classe: 'botao claro', href: '/' }, 'Voltar ao início'),
-      el('button', { classe: 'botao claro', type: 'button', onclick: () => { estado = inicial(); guardar(); desenhar(); } }, 'Cadastrar outra pessoa'))));
+      el('button', { classe: 'botao claro', type: 'button', onclick: () => { esquecerRetorno(); estado = inicial(); guardar(); desenhar(); } }, 'Cadastrar outra pessoa'))));
   if (tentativa === 0) focarTitulo();
   // Quem volta do Square pode chegar antes do aviso de pagamento: confere mais algumas vezes, cada vez mais devagar.
-  if (r.ok && !pago && r.dados.pagamentoOnline && tentativa < 6) setTimeout(() => { if (estado.fase === 'fim' && !aviso.hasChildNodes()) telaFim(tentativa + 1); }, 3000 * 2 ** tentativa);
+  if (r.ok && !pago && online && tentativa < TENTATIVAS) setTimeout(() => { if (estado.fase === 'fim' && !aviso.hasChildNodes()) telaFim(tentativa + 1); }, 3000 * 2 ** tentativa);
 }
 
 function desenhar() {
+  if (voltouDoSquare && !estado.token) { telaRetorno(); return focarTitulo(); }
   if (estado.fase === 'fim') return telaFim();
   if (estado.fase === 'intervalo' && estado.token) telaIntervalo();
   else if (estado.fase === 'triagem' && estado.token && estado.triagem) telaFormulario(TRIAGEM, 2);
