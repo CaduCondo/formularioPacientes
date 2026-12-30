@@ -65,6 +65,7 @@ create table if not exists redefinicoes (
 alter table redefinicoes enable row level security;
 alter table sessoes add column if not exists usuario_id uuid references usuarios (id) on delete cascade;
 alter table acessos alter column paciente_id drop not null;
+alter table pacientes add column if not exists idioma text not null default 'pt';
 alter table usuarios enable row level security;
 alter table destinatarios enable row level security;
 alter table formas_pagamento enable row level security;
