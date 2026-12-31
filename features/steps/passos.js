@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import { createBdd, test as base } from 'playwright-bdd';
 import { CADASTRO, TRIAGEM, secoesVisiveis } from '../../public/formularios.js';
+import { formatarData } from '../../public/formatos.js';
 import { emPortugues } from '../../public/idiomas.js';
 import { assinaturaSquare } from '../../src/seguranca.js';
 import { CHAVE_WEBHOOK, SENHA, cadastro, cpfInventado, triagem } from '../../test/massa.js';
@@ -53,13 +54,14 @@ Then('não há rolagem lateral', async ({ page }) => { expect(await page.evaluat
 
 // ---------- Cadastro ----------
 /** `t` traduz os rótulos das opções quando a tela está em outro idioma; a massa fica sempre em português. */
-export async function preencher(page, secao, r, t = emPortugues) {
+export async function preencher(page, secao, r, t = emPortugues, ordem = 'dma') {
   for (const c of secao.campos) {
     const v = r[c.id];
     if (v === undefined) continue;
     const campo = page.locator(`[data-campo="${c.id}"]`);
     if (['unica', 'multipla', 'aceites', 'escala'].includes(c.tipo)) for (const o of [v].flat()) await campo.getByLabel(t(o), { exact: true }).check();
     else if (c.tipo === 'lista') await campo.locator('select').selectOption(v);
+    else if (c.tipo === 'data') await campo.locator('input').pressSequentially(formatarData(v, ordem).replaceAll('/', '')); // só os números: as barras entram sozinhas
     else await campo.locator('input, textarea').first().fill(v);
   }
 }

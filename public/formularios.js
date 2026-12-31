@@ -4,10 +4,12 @@
 // no idioma dele, mas o banco, o painel e o e-mail recebem sempre a opção em português.
 //   Formulário 1: "Cadastro inicial" (Google Forms da Brain Leap Consulting).
 //   Formulário 2: "Pré-triagem de lesão medular" (documento de apoio, Miami Project).
+import { telefoneValido } from './formatos.js';
 import { emPortugues } from './idiomas.js';
 
 const SIM_NAO = ['Sim', 'Não'];
 const SIM_PARCIAL_NAO = ['Sim', 'Parcialmente', 'Não', 'Não sei'];
+const AJUDA_TELEFONE = 'Com país e DDD: +55 11 91234-5678. Se for de outro país, troque o +55.';
 export const OUTRO = 'Outro';
 export const LESAO_MEDULAR = 'Lesão medular';
 export const VALOR_CONSULTORIA = 'US$ 320,00';
@@ -55,8 +57,8 @@ export const CADASTRO = {
       titulo: 'Dados do paciente',
       campos: [
         { id: 'nome', rotulo: 'Nome completo', tipo: 'texto', obrigatorio: true, auto: 'name', max: 120 },
-        { id: 'nascimento', rotulo: 'Data de nascimento', tipo: 'data', obrigatorio: true, auto: 'bday', meia: true },
-        { id: 'telefone', rotulo: 'WhatsApp', tipo: 'tel', obrigatorio: true, auto: 'tel', meia: true, ajuda: 'Com país e DDD: +55 11 91234-5678' },
+        { id: 'nascimento', rotulo: 'Data de nascimento', tipo: 'data', obrigatorio: true, auto: 'bday', meia: true, ajuda: 'Dia, mês e ano: 31/12/1980' },
+        { id: 'telefone', rotulo: 'WhatsApp', tipo: 'tel', obrigatorio: true, auto: 'tel', meia: true, ajuda: AJUDA_TELEFONE },
         { id: 'email', rotulo: 'E-mail', tipo: 'email', obrigatorio: true, auto: 'email', max: 160 },
         { id: 'endereco', rotulo: 'Endereço', tipo: 'texto', obrigatorio: true, auto: 'address-line1', max: 200 },
         { id: 'complemento', rotulo: 'Complemento (suíte, apto, sala)', tipo: 'texto', auto: 'address-line2', max: 100, meia: true },
@@ -95,7 +97,7 @@ export const TRIAGEM = {
         { id: 'sobrenome', rotulo: 'Sobrenome', tipo: 'texto', obrigatorio: true, max: 100, meia: true },
         { id: 'genero', rotulo: 'Gênero', tipo: 'unica', opcoes: ['Masculino', 'Feminino', OUTRO], obrigatorio: true, ajuda: 'Define as perguntas de saúde sexual.' },
         { id: 'ano_nascimento', rotulo: 'Ano de nascimento', tipo: 'ano', obrigatorio: true, meia: true },
-        { id: 'telefone', rotulo: 'WhatsApp', tipo: 'tel', obrigatorio: true, meia: true },
+        { id: 'telefone', rotulo: 'WhatsApp', tipo: 'tel', obrigatorio: true, meia: true, ajuda: AJUDA_TELEFONE },
         { id: 'email', rotulo: 'E-mail', tipo: 'email', obrigatorio: true, max: 160 },
         { id: 'endereco', rotulo: 'Endereço residencial', tipo: 'texto', max: 300 },
         { id: 'cidade', rotulo: 'Cidade', tipo: 'texto', obrigatorio: true, max: 100, meia: true },
@@ -272,12 +274,12 @@ export function erroDoCampo(c, valor, t = emPortugues) {
   switch (c.tipo) {
     case 'unica': case 'lista': return c.opcoes.includes(v) ? null : t('Opção inválida.');
     case 'email': return /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/.test(v) && v.length <= (c.max || 160) ? null : t('Confira o e-mail. Exemplo: nome@exemplo.com');
-    case 'tel': { const n = v.replace(/\D/g, '').length; return n >= 8 && n <= 15 && /^[\d\s()+.-]+$/.test(v) ? null : t('Confira o telefone, com código do país e DDD.'); }
+    case 'tel': return telefoneValido(v) ? null : t('Confira o número e o código do país. Exemplo: +55 11 91234-5678');
     case 'data': {
       const m = v.match(/^(\d{4})-(\d{2})-(\d{2})$/);
       const d = m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
       const existe = d && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
-      return existe && +m[1] >= 1900 && d <= new Date() ? null : t('Confira a data.');
+      return existe && +m[1] >= 1900 && d <= new Date() ? null : t('Confira a data. Use dia, mês e ano: DD/MM/AAAA.');
     }
     case 'ano': return /^\d{4}$/.test(v) && +v >= 1900 && +v <= anoAtual() ? null : t('Informe um ano entre 1900 e {ano}.', { ano: anoAtual() });
     case 'numero': case 'escala': {
