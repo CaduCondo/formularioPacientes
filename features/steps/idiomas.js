@@ -51,7 +51,7 @@ When('eu faço o cadastro inteiro nesse idioma', async ({ page, ctx }) => {
   for (const [i, s] of CADASTRO.secoes.entries()) {
     await etapa(page, t(s.titulo));
     await conferirTela(page, ctx);
-    await preencher(page, s, dados, t);
+    await preencher(page, s, dados, t, ctx.idioma.data);
     await botao(page, t(i === 2 ? 'Salvar e continuar' : 'Continuar')).click();
   }
   await etapa(page, t('Cadastro inicial salvo'));
@@ -88,3 +88,21 @@ Then('a equipe recebe as opções em português e o idioma do paciente', async (
 });
 Then('a página não tem texto em português', async ({ page, ctx }) => { await conferirTela(page, ctx); });
 When('eu abro a política de privacidade nesse idioma', async ({ page, ctx }) => { await page.getByRole('contentinfo').getByRole('link', { name: ctx.t('Privacidade'), exact: true }).click(); });
+
+// ---------- Data e telefone ----------
+const caixa = (page, id) => page.locator(`[data-campo="${id}"] input`);
+const digitar = async (page, id, texto) => { await caixa(page, id).press('End'); await caixa(page, id).pressSequentially(texto); await caixa(page, id).press('Tab'); };
+When('eu aceito os termos nesse idioma', async ({ page, ctx }) => {
+  await preencher(page, CADASTRO.secoes[0], cadastro(), ctx.t);
+  await botao(page, ctx.t('Continuar')).click();
+  await etapa(page, ctx.t('Dados do paciente'));
+});
+When('eu digito a data {string} e o celular {string}', async ({ page }, data, celular) => { await digitar(page, 'nascimento', data); await digitar(page, 'telefone', celular); });
+Then('a data aparece como {string}, por extenso {string}, e o celular como {string}', async ({ page }, data, extenso, celular) => {
+  await expect(caixa(page, 'nascimento')).toHaveValue(data);
+  await expect(page.locator('#c-nascimento-ajuda')).toHaveText(extenso);
+  await expect(caixa(page, 'telefone')).toHaveValue(celular);
+});
+When('eu apago o celular e digito {string}', async ({ page }, celular) => { await caixa(page, 'telefone').fill(''); await digitar(page, 'telefone', celular); });
+When('eu clico em continuar nesse idioma', async ({ page, ctx }) => { await botao(page, ctx.t('Continuar')).click(); });
+Then('o campo {string} mostra o erro {string}', async ({ page }, id, erro) => { await expect(page.locator(`#c-${id}-erro`)).toHaveText(erro); });

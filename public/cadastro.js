@@ -1,4 +1,5 @@
-import { CADASTRO, FORMAS_PAGAMENTO, TRIAGEM, LESAO_MEDULAR, VALOR_CONSULTORIA, aproveitarCadastro, camposVisiveis, fraseDasFormas, pesEPolegadas, secoesVisiveis, validar } from '/formularios.js';
+import { dataCompleta, formatarData, formatarTelefone, lerData } from '/formatos.js';
+import { CADASTRO, FORMAS_PAGAMENTO, TRIAGEM, LESAO_MEDULAR, VALOR_CONSULTORIA, aproveitarCadastro, camposVisiveis, erroDoCampo, fraseDasFormas, pesEPolegadas, secoesVisiveis, validar } from '/formularios.js';
 import { api, el, idiomaDaPagina } from '/tela.js';
 
 const ficha = document.getElementById('ficha');
@@ -8,13 +9,16 @@ const rota = (caminho) => `${idioma.prefixo}${caminho}`.replace(/(.)\/$/, '$1');
 const frase = (ids) => fraseDasFormas(ids, t, idioma.lang);
 
 // O rascunho vive só nesta aba (sessionStorage): some ao fechar, bom para computador compartilhado.
-const inicial = () => ({ token: '', fase: 'cadastro', passo: 0, cadastro: {}, triagem: null });
+const inicial = () => ({ idioma: idioma.id, token: '', fase: 'cadastro', passo: 0, cadastro: {}, triagem: null });
 let estado = inicial();
 let voltouDoSquare = new URLSearchParams(window.location.search).has('pago');
 try { estado = { ...estado, ...JSON.parse(sessionStorage.getItem('cadastro') || '{}') }; } catch { /* rascunho ilegível: começa do zero */ }
 // Trocar de idioma na volta do Square não pode esquecer que a pessoa voltou do pagamento.
 const buscaNosIdiomas = (busca) => { for (const a of document.querySelectorAll('.idiomas a')) a.search = busca; };
 if (voltouDoSquare) buscaNosIdiomas(window.location.search);
+// Data pela metade ("03/0") só faz sentido no idioma em que foi digitada; a completa é gravada sem ambiguidade.
+if (estado.idioma !== idioma.id && !dataCompleta(estado.cadastro.nascimento)) delete estado.cadastro.nascimento;
+estado.idioma = idioma.id;
 const guardar = () => { try { sessionStorage.setItem('cadastro', JSON.stringify(estado)); } catch { /* navegador sem armazenamento */ } };
 async function chamar(metodo, caminho, corpo) {
   const r = await api(metodo, caminho, corpo, { 'x-idioma': idioma.id, ...(estado.token && { 'x-cadastro': estado.token }) });
@@ -36,6 +40,31 @@ function arranjo(c, opcoes) {
   if (c.tipo === 'unica') return `curtas${opcoes.length === 3 ? (maior > 7 ? ' empilha' : ' tres') : ''}`;
   return c.tipo === 'multipla' && maior <= 36 ? 'duas' : 'coluna';
 }
+const medida = (c, v) => { const n = Number(String(v || '').replace(',', '.')); return n >= c.min && n <= c.max && t('Equivale a {medida}.', { medida: pesEPolegadas(n, t) }); };
+/** "4 de março de 1980": quem trocou o dia com o mês percebe na hora. */
+const dataPorExtenso = (c, v) => dataCompleta(v) && !erroDoCampo(c, v) && new Intl.DateTimeFormat(idioma.lang, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(v));
+
+/** Mostra e aceita a data na ordem do idioma; guarda AAAA-MM-DD, ou o texto enquanto está incompleta. */
+function campoData(caixa, mudou, valor) {
+  const arrumar = () => { caixa.value = formatarData(caixa.value, idioma.data); };
+  caixa.value = formatarData(valor, idioma.data);
+  caixa.addEventListener('input', () => {
+    if (caixa.selectionStart === caixa.value.length) arrumar(); // corrigindo no meio, o cursor não pode pular
+    mudou(lerData(caixa.value, idioma.data) || caixa.value);
+  });
+  caixa.addEventListener('change', () => { caixa.value = formatarData(lerData(caixa.value, idioma.data) || caixa.value, idioma.data); }); // "1980/3/4" ganha os zeros
+}
+
+/** Já vem com o código do país do idioma, que sozinho conta como vazio. Arruma o número ao sair do campo. */
+function campoTelefone(caixa, mudou, valor) {
+  const codigo = `+${idioma.ddi} `;
+  const guardarNumero = () => mudou(caixa.value.trim() === codigo.trim() ? '' : caixa.value);
+  caixa.value = valor || codigo;
+  caixa.addEventListener('focus', () => { if (caixa.value === codigo) setTimeout(() => caixa.setSelectionRange(codigo.length, codigo.length)); });
+  caixa.addEventListener('input', guardarNumero);
+  caixa.addEventListener('change', () => { caixa.value = formatarTelefone(caixa.value, idioma.ddi) || codigo; guardarNumero(); });
+}
+
 function campo(c, r, erros, redesenhar) {
   const id = `c-${c.id}`;
   const erro = erros[c.id];
@@ -69,15 +98,17 @@ function campo(c, r, erros, redesenhar) {
     corpo = [el('div', { classe: `opcoes ${arranjo(c, opcoes)}` }, caixas)];
     if (c.tipo === 'escala') corpo.push(el('div', { classe: 'extremos' }, el('span', {}, t('Nenhum impacto')), el('span', {}, t('Impacto máximo'))));
   } else {
-    const tipos = { email: { type: 'email' }, tel: { type: 'tel' }, data: { type: 'date', min: '1900-01-01', max: new Date().toISOString().slice(0, 10) }, ano: { inputmode: 'numeric', maxlength: 4 }, numero: { inputmode: 'decimal', maxlength: 6 } };
+    const tipos = { email: { type: 'email' }, tel: { type: 'tel' }, data: { inputmode: 'numeric', placeholder: t('DD/MM/AAAA') }, ano: { inputmode: 'numeric', maxlength: 4 }, numero: { inputmode: 'decimal', maxlength: 6 } };
     corpo = entrada(tipos[c.tipo] || { type: 'text', maxlength: c.max || 2000 });
     if (c.unidades) {
       const u = el('select', { name: `${c.id}_unidade`, 'aria-label': t('Unidade: {campo}', { campo: t(c.rotulo) }), onchange: (e) => { r[`${c.id}_unidade`] = e.target.value; guardar(); } }, c.unidades.map((x) => el('option', { value: x }, x)));
       u.value = r[`${c.id}_unidade`] || c.unidades[0];
       corpo = el('div', { classe: 'com-unidade' }, corpo, u);
     }
-    if (c.id === 'altura') {
-      const mostrar = () => { const n = Number(String(r.altura || '').replace(',', '.')); ajuda.textContent = n >= c.min && n <= c.max ? t('Equivale a {medida}.', { medida: pesEPolegadas(n, t) }) : t(c.ajuda); };
+    if (c.tipo === 'data') campoData(corpo, mudou, r[c.id]);
+    if (c.tipo === 'tel') campoTelefone(corpo, mudou, r[c.id]);
+    if (c.id === 'altura' || c.tipo === 'data') { // confirma embaixo o que foi entendido
+      const mostrar = () => { ajuda.textContent = (c.tipo === 'data' ? dataPorExtenso(c, r[c.id]) : medida(c, r.altura)) || t(c.ajuda); };
       ajuda.setAttribute('aria-live', 'polite');
       corpo.addEventListener('input', mostrar); mostrar();
     }
