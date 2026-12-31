@@ -177,14 +177,29 @@ async function sessao(req) {
 
 const registrar = (s, id, acao) => sql('insert into acessos (usuario, paciente_id, acao) values ($1, $2, $3)', [s.usuario, id, acao]);
 
+// Ordem alfabética sem diferença de acento ou maiúscula, igual em qualquer banco; vazio conta como nulo e vai para o fim.
+const alfabetica = (campo) => `nullif(lower(translate(${campo}, 'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑáàâãäéèêëíìîïóòôõöúùûüçñ', 'AAAAAEEEEIIIIOOOOOUUUUCNaaaaaeeeeiiiiooooouuuucn')), '') collate "C"`;
+/** Colunas que a lista sabe ordenar. Só o que está aqui entra no SQL; o texto da URL nunca entra. */
+const ORDENS = {
+  nome: alfabetica('nome'),
+  email: alfabetica('email'),
+  telefone: `nullif(regexp_replace(telefone, '\\D', '', 'g'), '') collate "C"`,
+  trial: alfabetica(`translate(cadastro->>'trial', '[]"', '')`),
+  condicao: alfabetica(`cadastro->>'trial_outro'`),
+  situacao: `case when pagamento = 'pago' then 3 when finalizado_em is not null then 2 else 1 end`, // incompleto, pendente, pago
+  inclusao: 'criado_em',
+};
+
 async function listar(req) {
   const busca = normalizar(req.query.get('busca')).slice(0, 100);
   // Telefone digitado com espaços, parênteses e traços vira só números; o resto é pesquisado palavra por palavra.
   const palavras = /^[\d\s()+.-]+$/.test(busca) ? [busca.replace(/\D/g, '')].filter(Boolean) : busca.split(' ').filter(Boolean);
   const situ = ['pago', 'pendente'].includes(req.query.get('pagamento')) ? req.query.get('pagamento') : null;
   const pagina = Math.min(Math.max(parseInt(req.query.get('pagina'), 10) || 1, 1), 10_000);
+  const coluna = Object.hasOwn(ORDENS, req.query.get('ordem') || '') ? req.query.get('ordem') : null;
+  const sentido = coluna && req.query.get('sentido') !== 'desc' ? 'asc' : 'desc'; // sem pedido, os mais novos primeiro
   const linhas = await sql(`select id, nome, email, telefone, cadastro->'trial' as trial, cadastro->>'trial_outro' as condicao, criado_em, finalizado_em, email_enviado_em, pagamento, count(*) over()::int as total
-    from pacientes where busca like all($1::text[]) and ($2::text is null or pagamento = $2) order by criado_em desc, id limit $3 offset $4`,
+    from pacientes where busca like all($1::text[]) and ($2::text is null or pagamento = $2) order by ${ORDENS[coluna || 'inclusao']} ${sentido} nulls last, criado_em desc, id limit $3 offset $4`,
   [palavras.map((p) => `%${p.replace(/[\\%_]/g, '\\$&')}%`), situ, POR_PAGINA, (pagina - 1) * POR_PAGINA]);
   const total = linhas[0]?.total || 0;
   return ok({ pacientes: linhas.map(({ total: _, ...l }) => l), total, pagina, paginas: Math.ceil(total / POR_PAGINA) });

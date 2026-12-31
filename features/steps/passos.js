@@ -150,8 +150,41 @@ Then('o paciente aparece como {string}', async ({ page }, texto) => { await expe
 Given('que existe um paciente com outra condição, {string}', async ({ request, ctx }, condicao) => { await criarPaciente(request, ctx, { cadastro: { trial: ['Epilepsia', 'Outro'], trial_outro: condicao } }); });
 Then('a lista tem as colunas {string}', async ({ page }, colunas) => { await expect(page.getByRole('table', { name: 'Pacientes' }).getByRole('columnheader')).toHaveText(colunas.split(', ')); });
 Then('a linha do paciente mostra {string}, {string} e {string}', async ({ page, ctx }, trial, condicao, status) => {
-  await expect(page.getByRole('row').filter({ hasText: ctx.nome }).getByRole('cell')).toHaveText([ctx.nome, ctx.email, cadastro().telefone, trial, condicao, status]);
+  await expect(page.getByRole('row').filter({ hasText: ctx.nome }).getByRole('cell')).toHaveText([ctx.nome, ctx.email, cadastro().telefone, trial, condicao, status, /^\d{2}\/\d{2}\/\d{4}$/]);
 });
+Then('a linha do paciente mostra a data de hoje como data de inclusão', async ({ page, ctx }) => {
+  const hoje = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  await expect(page.getByRole('row').filter({ hasText: ctx.nome }).getByRole('cell').last()).toHaveText(hoje);
+});
+
+// Três pacientes em que cada coluna dá uma sequência diferente da de cadastro (C, A, B).
+Given('que existem três pacientes cadastrados fora da ordem alfabética', async ({ request, ctx }) => {
+  ctx.trio = ctx.email.split('@')[0];
+  const criar = (letra, nome, telefone, trial, trial_outro) => request.post('/api/cadastro', { data: { respostas: cadastro({ nome: `${nome} ${ctx.trio}`, email: `${letra}-${ctx.trio}@exemplo.com`, telefone, trial, ...(trial_outro && { trial_outro }) }) } });
+  for (const p of [['c', 'Carla', '+55 11 90000-0001', ['Parkinson']], ['a', 'Álvaro', '+55 11 90000-0003', ['Epilepsia', 'Outro'], 'Distonia'], ['b', 'bruno', '+55 11 90000-0002', ['Alzheimer', 'Outro'], 'Ataxia']]) expect((await criar(...p)).ok()).toBe(true);
+});
+const nomesDoTrio = (page) => page.locator('.pacientes .abrir');
+const comTrio = (ctx, nomes) => nomes.map((n) => `${n} ${ctx.trio}`);
+When('eu pesquiso os três pacientes', async ({ page, ctx }) => { await page.getByLabel('Pesquisar paciente').fill(ctx.trio); await expect(page.getByRole('status').first()).toHaveText('3 pacientes'); await expect(nomesDoTrio(page)).toHaveCount(3); });
+Then('a lista está em ordem de {string} decrescente', async ({ page, ctx }, coluna) => {
+  await expect(page.getByRole('columnheader', { name: coluna })).toHaveAttribute('aria-sort', 'descending');
+  await expect(nomesDoTrio(page)).toHaveText(comTrio(ctx, ['bruno', 'Álvaro', 'Carla']));
+});
+Then('cada cabeçalho ordena a lista na primeira vez e inverte na segunda', async ({ page, ctx }) => {
+  const [A, B, C] = ['Álvaro', 'bruno', 'Carla'];
+  // Status: os três estão incompletos; no empate ficam os mais novos primeiro. A ordem dos status é conferida nos testes da API.
+  for (const [coluna, crescente, decrescente] of [['Nome', [A, B, C], [C, B, A]], ['E-mail', [A, B, C], [C, B, A]], ['WhatsApp', [C, B, A], [A, B, C]], ['Inclusão no seguinte trial', [B, A, C], [C, A, B]],
+    ['Qual condição?', [B, A, C], [A, B, C]], ['Status/pagamento', [B, A, C], [B, A, C]], ['Data de inclusão', [C, A, B], [B, A, C]]]) {
+    for (const [sentido, nomes] of [['ascending', crescente], ['descending', decrescente]]) {
+      await botao(page, coluna).click();
+      await expect(page.locator('th[aria-sort]')).toHaveText([coluna]);
+      await expect(page.getByRole('columnheader', { name: coluna })).toHaveAttribute('aria-sort', sentido);
+      await expect(nomesDoTrio(page)).toHaveText(comTrio(ctx, nomes));
+    }
+  }
+});
+When('eu escolho ordenar por {string}', async ({ page }, opcao) => { await page.getByLabel('Ordenar por').selectOption(opcao); });
+Then('os três pacientes ficam em ordem alfabética', async ({ page, ctx }) => { await expect(nomesDoTrio(page)).toHaveText(comTrio(ctx, ['Álvaro', 'bruno', 'Carla'])); });
 Then('a janela do paciente fecha', async ({ page }) => { await expect(page.getByRole('dialog')).toHaveCount(0); });
 Then('vejo que as três chaves do Square estão configuradas', async ({ page }) => { await expect(page.getByRole('list', { name: 'Chaves do Square' }).getByText('Configurada')).toHaveCount(3); });
 Then('nenhum texto ou campo passa da borda', async ({ page }) => {
