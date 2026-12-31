@@ -40,6 +40,14 @@ Funcionalidade: Uso no celular
     Então vejo as respostas dos dois formulários
     E não há rolagem lateral
 
+  Cenário: Ordenar a lista pelo celular
+    Dado que existem três pacientes cadastrados fora da ordem alfabética
+    Quando eu entro na área do doutor
+    E eu pesquiso os três pacientes
+    E eu escolho ordenar por "Nome: A a Z"
+    Então os três pacientes ficam em ordem alfabética
+    E não há rolagem lateral
+
   Esquema do Cenário: Cadastro pelo celular em outro idioma
     Dado que eu abro a página inicial
     Quando eu escolho o idioma "<idioma>"

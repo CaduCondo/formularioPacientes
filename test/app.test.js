@@ -277,6 +277,25 @@ test('lista em páginas de 20', async () => {
   const { corpo } = await chamar('GET /api/doutor/pacientes?pagina=2', undefined, s);
   assert.deepEqual([corpo.total, corpo.paginas, corpo.pacientes.length], [21, 2, 1]);
 });
+test('ordena por qualquer coluna, nos dois sentidos, com vazio no fim', async () => {
+  const c = await novo(cadastro({ nome: 'Carla', email: 'c@exemplo.com', telefone: '+55 11 90000-0001', trial: ['Parkinson'] }), { pular: true });
+  await novo(cadastro({ nome: 'Álvaro', email: 'B@exemplo.com', telefone: '+1 (305) 555-0100', trial: ['Epilepsia', 'Outro'], trial_outro: 'Distonia' }), null);
+  await novo(cadastro({ nome: 'bruno', email: 'a@exemplo.com', telefone: '+55 11 90000-0000', trial: ['Epilepsia'] }), { pular: true });
+  const s = await entrar();
+  await chamar(`PUT /api/doutor/pacientes/${c.id}/pagamento`, { pagamento: 'pago' }, s);
+  const nomes = async (q) => (await chamar(`GET /api/doutor/pacientes?${q}`, undefined, s)).corpo.pacientes.map((p) => p.nome[0]).join('');
+  for (const [ordem, crescente, decrescente] of [['nome', 'ÁbC', 'CbÁ'], ['email', 'bÁC', 'CÁb'], ['telefone', 'ÁbC', 'CbÁ'], ['trial', 'bÁC', 'CÁb'], ['condicao', 'ÁbC', 'ÁbC'], ['situacao', 'ÁbC', 'CbÁ'], ['inclusao', 'CÁb', 'bÁC']]) {
+    assert.equal(await nomes(`ordem=${ordem}`), crescente, ordem);
+    assert.equal(await nomes(`ordem=${ordem}&sentido=desc`), decrescente, `${ordem} desc`);
+  }
+  for (const q of ['', 'sentido=asc', 'ordem=constructor', `ordem=${encodeURIComponent('nome; drop table pacientes')}`]) assert.equal(await nomes(q), 'bÁC', q);
+});
+test('a ordem vale para todas as páginas, não só para a aberta', async () => {
+  for (let i = 21; i > 0; i--) await chamar('POST /api/cadastro', { respostas: cadastro({ nome: `Paciente ${String.fromCharCode(64 + i)}` }) });
+  const s = await entrar();
+  const pagina = async (n) => (await chamar(`GET /api/doutor/pacientes?ordem=nome&pagina=${n}`, undefined, s)).corpo.pacientes.map((p) => p.nome.at(-1)).join('');
+  assert.deepEqual([await pagina(1), await pagina(2)], ['ABCDEFGHIJKLMNOPQRST', 'U']);
+});
 test('abrir o paciente mostra tudo, registra o acesso e não expõe segredos', async () => {
   const { id } = await novo();
   const s = await entrar();

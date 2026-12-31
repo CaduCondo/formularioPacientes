@@ -6,6 +6,7 @@ import { api, el } from '/tela.js';
 const tela = document.getElementById('tela');
 const sair = document.getElementById('sair');
 let admin = false; // quem entrou é administrador? A API também confere.
+const dia = (d) => new Date(d).toLocaleDateString('pt-BR');
 const dataHora = (d) => new Date(d).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 
 sair.addEventListener('click', async () => { await api('POST', '/doutor/sair'); telaEntrar(); });
@@ -131,7 +132,10 @@ function detalhes(p, atualizarSelo) {
   ];
 }
 
-const COLUNAS = ['Nome', 'E-mail', 'WhatsApp', 'Inclusão no seguinte trial', 'Qual condição?', 'Status/pagamento'];
+const COLUNAS = ['Nome', 'E-mail', 'WhatsApp', 'Inclusão no seguinte trial', 'Qual condição?', 'Status/pagamento', 'Data de inclusão'];
+// Nome de cada coluna na API, na mesma sequência, e como o campo do celular descreve os dois sentidos.
+const ORDENS = ['nome', 'email', 'telefone', 'trial', 'condicao', 'situacao', 'inclusao'];
+const SENTIDOS = { telefone: ['crescente', 'decrescente'], situacao: ['incompletos primeiro', 'pagos primeiro'], inclusao: ['mais antigos primeiro', 'mais novos primeiro'] };
 // Os papéis (role) vão escritos porque no celular o CSS muda as tabelas para cartões.
 const cabecalho = (colunas) => el('thead', { role: 'rowgroup' }, el('tr', { role: 'row' }, colunas.map((t) => el('th', { role: 'columnheader', scope: 'col' }, t))));
 
@@ -142,7 +146,7 @@ function item(p) {
   return el('tr', { role: 'row', classe: 'clicavel', onclick: (e) => {
     if (!e.target.closest('button') && String(window.getSelection())) return; // só copiando o texto
     janela(p, (novo) => situacao.replaceChildren(selo(novo)));
-  } }, el('td', { role: 'cell' }, nome), celula(1, p.email), celula(2, p.telefone), celula(3, (p.trial || []).join(', ')), celula(4, p.condicao), situacao);
+  } }, el('td', { role: 'cell' }, nome), celula(1, p.email), celula(2, p.telefone), celula(3, (p.trial || []).join(', ')), celula(4, p.condicao), situacao, celula(6, dia(p.criado_em)));
 }
 
 /** Dados e botões de um paciente, em uma janela por cima da lista. Esc, "Fechar" e o clique fora fecham. */
@@ -159,7 +163,18 @@ async function janela(p, atualizarSelo) {
 function telaPacientes() {
   sair.hidden = false;
   const lista = el('tbody', { role: 'rowgroup' });
-  const tabela = el('table', { classe: 'tabela pacientes', role: 'table', 'aria-label': 'Pacientes' }, cabecalho(COLUNAS), lista);
+  let ordem = 'inclusao', sentido = 'desc'; // como a lista abre: os mais novos primeiro
+  const topo = cabecalho(COLUNAS.map((t, i) => el('button', { classe: 'ordenar', type: 'button', onclick: () => ordenar(ORDENS[i], ordem === ORDENS[i] && sentido === 'asc' ? 'desc' : 'asc') }, t)));
+  // No celular os cabeçalhos somem (a tabela vira cartões); este campo faz o mesmo papel.
+  const ordenacao = el('select', { classe: 'ordenacao', 'aria-label': 'Ordenar por', onchange: () => ordenar(...ordenacao.value.split(' ')) },
+    COLUNAS.map((t, i) => ['asc', 'desc'].map((s, n) => el('option', { value: `${ORDENS[i]} ${s}` }, `${t.replace('?', '')}: ${(SENTIDOS[ORDENS[i]] || ['A a Z', 'Z a A'])[n]}`))));
+  function mostrarOrdem() {
+    topo.querySelectorAll('th').forEach((th, i) => (ORDENS[i] === ordem ? th.setAttribute('aria-sort', sentido === 'asc' ? 'ascending' : 'descending') : th.removeAttribute('aria-sort')));
+    ordenacao.value = `${ordem} ${sentido}`;
+  }
+  function ordenar(coluna, novoSentido) { ordem = coluna; sentido = novoSentido; mostrarOrdem(); carregar(); }
+  mostrarOrdem();
+  const tabela = el('table', { classe: 'tabela pacientes', role: 'table', 'aria-label': 'Pacientes' }, topo, lista);
   const semLinhas = (texto) => el('tr', { role: 'row' }, el('td', { role: 'cell', colspan: COLUNAS.length, classe: 'vazio' }, texto));
   const contagem = el('p', { role: 'status' });
   const paginas = el('div', { classe: 'paginas' });
@@ -168,7 +183,7 @@ function telaPacientes() {
   let pedido = 0;
   async function carregar(pagina = 1) {
     const meu = ++pedido; // resposta atrasada de uma busca antiga não pode cobrir a nova
-    const r = await chamar('GET', `/pacientes?${new URLSearchParams({ busca: busca.value, pagamento: filtro.value, pagina })}`);
+    const r = await chamar('GET', `/pacientes?${new URLSearchParams({ busca: busca.value, pagamento: filtro.value, ordem, sentido, pagina })}`);
     if (meu !== pedido || r.status === 401) return;
     if (!r.ok) { lista.replaceChildren(semLinhas(r.dados.erro)); contagem.textContent = ''; return; }
     const { pacientes, total, paginas: n } = r.dados;
@@ -184,7 +199,7 @@ function telaPacientes() {
   busca.addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(carregar, 250); });
   filtro.addEventListener('change', () => carregar());
   tela.className = 'painel';
-  tela.replaceChildren(el('div', { classe: 'painel-topo' }, el('h1', {}, 'Pacientes'), contagem, admin && el('button', { classe: 'botao claro pequeno', type: 'button', onclick: telaConfiguracoes }, 'Configurações')), el('div', { classe: 'filtros' }, busca, filtro), tabela, paginas);
+  tela.replaceChildren(el('div', { classe: 'painel-topo' }, el('h1', {}, 'Pacientes'), contagem, admin && el('button', { classe: 'botao claro pequeno', type: 'button', onclick: telaConfiguracoes }, 'Configurações')), el('div', { classe: 'filtros' }, busca, filtro, ordenacao), tabela, paginas);
   carregar();
 }
 

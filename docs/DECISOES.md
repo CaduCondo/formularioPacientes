@@ -15,3 +15,4 @@
 - **Cores.** Tiradas do PDF da apresentação: marinho `#101d40`, magenta `#98236d` e fundo claro `#edf4f8`. O logotipo e as fotos também são de lá.
 - **Rascunho do paciente** fica só na aba do navegador (`sessionStorage`).
 - **Idiomas.** Um endereço por idioma (`/en`, `/zh/cadastro`), com páginas geradas e guardadas no repositório: funciona sem JavaScript, não pisca em português e dá para mandar o link certo. Detalhes em [IDIOMAS.md](IDIOMAS.md).
+- **Ordem da lista de pacientes.** Feita no banco, para valer em todas as páginas e não só na aberta. Abre com os mais novos primeiro; quem não tem a coluna preenchida fica sempre no fim.

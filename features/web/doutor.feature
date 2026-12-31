@@ -18,11 +18,21 @@ Funcionalidade: Área do doutor
     Dado que existe um paciente com outra condição, "Ataxia"
     Quando eu entro na área do doutor
     E eu pesquiso esse paciente sem acento
-    Então a lista tem as colunas "Nome, E-mail, WhatsApp, Inclusão no seguinte trial, Qual condição?, Status/pagamento"
+    Então a lista tem as colunas "Nome, E-mail, WhatsApp, Inclusão no seguinte trial, Qual condição?, Status/pagamento, Data de inclusão"
     E a linha do paciente mostra "Epilepsia, Outro", "Ataxia" e "Pagamento pendente"
+    E a linha do paciente mostra a data de hoje como data de inclusão
     Quando eu clico no paciente
     E eu clico no botão "Fechar"
     Então a janela do paciente fecha
+
+  @sanity
+  Cenário: Ordenar a lista pelo cabeçalho
+    Dado que existem três pacientes cadastrados fora da ordem alfabética
+    Quando eu entro na área do doutor
+    E eu pesquiso os três pacientes
+    Então a lista está em ordem de "Data de inclusão" decrescente
+    E cada cabeçalho ordena a lista na primeira vez e inverte na segunda
+    E não há rolagem lateral
 
   Cenário: Testar as chaves do Square
     Quando eu entro na área do doutor

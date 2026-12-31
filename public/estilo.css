@@ -161,6 +161,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid #4c7fd9; outline-
 /* Área do doutor */
 .entrar { max-width: 460px; margin: 0 auto; padding: 56px 24px; }
 .painel { max-width: 1240px; margin: 0 auto; padding: 36px 24px 96px; }
+.painel:has(.pacientes) { max-width: 1400px; } /* a lista tem sete colunas */
 .painel-topo { display: flex; justify-content: space-between; align-items: end; gap: 16px; flex-wrap: wrap; }
 .painel-topo h1 { font-size: 2rem; } .painel-topo p { margin-right: auto; }
 .filtros { display: grid; grid-template-columns: 1fr 250px; gap: 12px; margin: 24px 0; }
@@ -186,7 +187,10 @@ section.bloco { padding: 28px; } .avisos { position: sticky; top: 80px; z-index:
 .clicavel { cursor: pointer; } .clicavel:hover, .clicavel.aberta, .edicao { background: #f6fafc; } .clicavel .abrir { padding: 8px 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--marinho); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .acoes-usuario { display: flex; gap: 8px; } .acoes-usuario .botao { flex: none; white-space: nowrap; } .lixeira { padding-left: 10px; padding-right: 10px; color: var(--erro); }
 .tabela .edicao td { border-top: 0; padding: 4px 12px 20px; } .pacientes { background: #fff; border-radius: 12px; overflow: hidden; margin: 0; } .pacientes th { padding: 14px 12px; white-space: nowrap; background: #f6fafc; } .pacientes th:last-child { width: auto; } .pacientes td { vertical-align: middle; } .pacientes :is(th, td):first-child { padding-left: 20px; } .pacientes :is(th, td):last-child { padding-right: 20px; }
-.pacientes td { padding: 14px 10px; } .pacientes td:nth-child(3) { white-space: nowrap; } .pacientes td:nth-child(2) { min-width: 200px; } .pacientes td:is(:nth-child(1), :nth-child(4)) { min-width: 150px; } .pacientes td:nth-child(5) { min-width: 120px; overflow-wrap: break-word; } .pacientes .sem { color: #6a7489; }
+.pacientes td { padding: 14px 10px; } .pacientes td:nth-child(3) { white-space: nowrap; } .pacientes td:nth-child(2) { min-width: 200px; } .pacientes td:is(:nth-child(1), :nth-child(4)) { min-width: 150px; } .pacientes td:nth-child(5) { min-width: 120px; overflow-wrap: break-word; } .pacientes th:nth-child(4) { white-space: normal; } .pacientes td:nth-child(7) { white-space: nowrap; } .pacientes .sem { color: #6a7489; }
+.ordenar { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; } .ordenar:hover, [aria-sort] .ordenar { color: var(--marinho); }
+.ordenar::after { content: ''; flex: none; border: solid transparent; border-width: 0 4px 6px; border-bottom-color: currentColor; opacity: 0; } .ordenar:hover::after { opacity: .4; } [aria-sort] .ordenar::after { opacity: 1; } [aria-sort=descending] .ordenar::after { transform: rotate(180deg); }
+.filtros .ordenacao { display: none; }
 .janela { width: min(960px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 48px); padding: 0; border: 0; border-radius: 14px; background: #f6fafc; color: inherit; overflow: auto; } .janela::backdrop { background: #101d40b3; } html:has(dialog[open]) { overflow: hidden; }
 .janela-topo { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 16px 20px; background: #fff; border-bottom: 1px solid var(--linha); } .janela-topo h2 { font-size: 1.375rem; overflow-wrap: anywhere; } .janela .expandido { padding: 20px 20px 28px; }
 .endereco { overflow-wrap: anywhere; color: var(--marinho); }
@@ -199,9 +203,9 @@ section.bloco { padding: 28px; } .avisos { position: sticky; top: 80px; z-index:
 .vazio { padding: 48px 24px; text-align: center; color: var(--suave); }
 .paginas { display: flex; justify-content: center; align-items: center; gap: 16px; margin-top: 20px; }
 
-@media (max-width: 1100px) {
-  .pacientes, .pacientes tbody, .pacientes tr, .pacientes td { display: block; } .pacientes thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .pacientes tr { padding: 10px 12px 14px; border-top: 1px solid var(--linha); } .pacientes td:nth-child(n) { padding: 2px 6px; border: 0; white-space: normal; } .pacientes td[data-rotulo]::before { content: attr(data-rotulo) ' '; color: var(--suave); } .pacientes td:last-child { padding-top: 8px; }
+@media (max-width: 1240px) {
+  .pacientes, .pacientes tbody, .pacientes tr, .pacientes td { display: block; } .pacientes thead { display: none; } .filtros .ordenacao { display: block; grid-column: 1 / -1; }
+  .pacientes tr { padding: 10px 12px 14px; border-top: 1px solid var(--linha); } .pacientes td:nth-child(n) { padding: 2px 6px; border: 0; white-space: normal; } .pacientes td[data-rotulo]::before { content: attr(data-rotulo) ' '; color: var(--suave); } .pacientes td:nth-child(6) { padding: 8px 6px; }
 }
 @media (max-width: 1080px) { .topo nav { display: none; } .topo nav + .idiomas { margin-left: auto; } }
 @media (max-width: 900px) {
