@@ -1,4 +1,5 @@
 // Ajudantes de tela usados pelo cadastro e pela área do doutor.
+import { IDIOMAS, tradutor } from '/idiomas.js';
 
 /** Cria um elemento. Texto entra sempre como texto, nunca como HTML. */
 export function el(marca, atributos = {}, ...filhos) {
@@ -27,4 +28,15 @@ export async function api(metodo, caminho, corpo, cabecalhos = {}) {
   } catch {
     return { status: 0, ok: false, dados: { erro: 'Sem conexão. Confira a internet e tente de novo.' } };
   }
+}
+
+// Seletor de idioma aberto fecha com Esc ou com clique fora, como um menu comum.
+const seletor = document.querySelector('.idiomas');
+document.addEventListener('click', (e) => { if (seletor && !seletor.contains(e.target)) seletor.open = false; });
+seletor?.addEventListener('keydown', (e) => { if (e.key === 'Escape') { seletor.open = false; seletor.querySelector('summary').focus(); } });
+
+/** Idioma da página (vem do lang do HTML) e a função que traduz para ele. Só baixa a tradução usada. */
+export async function idiomaDaPagina() {
+  const idioma = IDIOMAS.find((i) => i.lang === document.documentElement.lang) || IDIOMAS[0];
+  return { idioma, t: tradutor(idioma.id === 'pt' ? {} : (await import(`/idiomas/${idioma.id}.js`)).default) };
 }

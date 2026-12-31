@@ -39,3 +39,17 @@ Funcionalidade: Uso no celular
     Quando eu clico no paciente
     Então vejo as respostas dos dois formulários
     E não há rolagem lateral
+
+  Esquema do Cenário: Cadastro pelo celular em outro idioma
+    Dado que eu abro a página inicial
+    Quando eu escolho o idioma "<idioma>"
+    E eu faço o cadastro inteiro nesse idioma
+    Então vejo "Cadastro concluído" nesse idioma
+
+    Exemplos:
+      | idioma   |
+      | English  |
+      | Español  |
+      | Français |
+      | Italiano |
+      | 中文       |

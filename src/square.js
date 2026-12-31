@@ -1,20 +1,24 @@
 // Pagamento no Square: um link por paciente. O link criado pela API é de uso único e o número do pedido
 // (order_id) é o que liga o aviso de pagamento ao paciente certo.
 import { config, MOEDA, VALOR_CENTAVOS } from './config.js';
+import { acharIdioma } from '../public/idiomas.js';
+import { traducao } from './idiomas.js';
 import { assinaturaSquare, iguais } from './seguranca.js';
 
 const VERSAO = '2026-12-16';
 
-export async function criarLink(p) {
+/** O paciente vê o nome do serviço no idioma dele e volta para o cadastro no mesmo idioma. */
+export async function criarLink(p, idioma = 'pt') {
   const c = config();
   const r = await fetch(`${c.square.url}/v2/online-checkout/payment-links`, {
     method: 'POST',
     headers: { authorization: `Bearer ${c.square.token}`, 'square-version': VERSAO, 'content-type': 'application/json' },
     body: JSON.stringify({
-      idempotency_key: p.id, // dois cliques devolvem o mesmo link
-      quick_pay: { name: 'Consultoria em pesquisa clínica (3 meses)', price_money: { amount: VALOR_CENTAVOS, currency: MOEDA }, location_id: c.square.local },
+      // Dois cliques devolvem o mesmo link. O idioma entra porque o Square recusa a mesma chave com outro conteúdo.
+      idempotency_key: idioma === 'pt' ? p.id : `${p.id}-${idioma}`,
+      quick_pay: { name: traducao(idioma)('Consultoria em pesquisa clínica (3 meses)'), price_money: { amount: VALOR_CENTAVOS, currency: MOEDA }, location_id: c.square.local },
       checkout_options: {
-        redirect_url: `${c.siteUrl}/cadastro?pago=1`,
+        redirect_url: `${c.siteUrl}${acharIdioma(idioma).prefixo}/cadastro?pago=1`,
         accepted_payment_methods: { apple_pay: true, google_pay: true, bank_account: false }, // débito em conta demora dias para confirmar
       },
       pre_populated_data: { buyer_email: p.email },

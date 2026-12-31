@@ -6,6 +6,8 @@ import { enviarCadastro } from './email.js';
 import { alternarForma, destinatarios, formasAtivas, incluirDestinatario, removerDestinatario } from './ajustes.js';
 import { criarUsuario, editarUsuario, listarUsuarios, pedirSenhaNova, removerUsuario, trocarSenha, usarLink, usuarioDoLogin } from './usuarios.js';
 import { avisoVerdadeiro, criarLink, pagamentoConcluido, testarSquare, urlDoAviso } from './square.js';
+import { acharIdioma } from '../public/idiomas.js';
+import { traducao } from './idiomas.js';
 import { hash, iguais, lerCookie, normalizar, novoToken, senhaConfere } from './seguranca.js';
 
 const COOKIE = 'sessao';
@@ -28,6 +30,8 @@ const anotar = async (...chaves) => {
 };
 
 // ---------- Paciente ----------
+// As mensagens de erro desta parte saem em português e a tela traduz; todas precisam estar em idiomas/formularios.js.
+const idiomaDo = (req) => acharIdioma(req.cabecalhos['x-idioma']).id;
 const textoDeBusca = (c) => normalizar(`${c.nome} ${c.email} ${String(c.telefone).replace(/\D/g, '')}`);
 
 async function pacienteDoToken(req) {
@@ -37,22 +41,22 @@ async function pacienteDoToken(req) {
 
 async function criarCadastro(req) {
   if (req.corpo?.site) return ok({ token: novoToken() }, 201); // campo invisível: só robô preenche
-  const { erros, limpas } = validar(CADASTRO, req.corpo?.respostas);
+  const { erros, limpas } = validar(CADASTRO, req.corpo?.respostas, null, traducao(idiomaDo(req)));
   if (Object.keys(erros).length) return falha(422, 'Confira os campos destacados.', { erros });
   const chave = `cadastro:${hash(req.ip)}`;
   if (await quantas(chave, 60) >= config().limiteCadastros) return falha(429, 'Muitos cadastros em pouco tempo. Tente de novo em uma hora.');
   await anotar(chave);
   const token = novoToken();
-  await sql('insert into pacientes (token_hash, nome, email, telefone, busca, cadastro) values ($1, $2, $3, $4, $5, $6)',
-    [hash(token), limpas.nome, limpas.email, limpas.telefone, textoDeBusca(limpas), JSON.stringify(limpas)]);
+  await sql('insert into pacientes (token_hash, nome, email, telefone, busca, cadastro, idioma) values ($1, $2, $3, $4, $5, $6, $7)',
+    [hash(token), limpas.nome, limpas.email, limpas.telefone, textoDeBusca(limpas), JSON.stringify(limpas), idiomaDo(req)]);
   return ok({ token }, 201);
 }
 
 async function corrigirCadastro(req, p) {
-  const { erros, limpas } = validar(CADASTRO, req.corpo?.respostas);
+  const { erros, limpas } = validar(CADASTRO, req.corpo?.respostas, null, traducao(idiomaDo(req)));
   if (Object.keys(erros).length) return falha(422, 'Confira os campos destacados.', { erros });
-  const [l] = await sql('update pacientes set nome = $2, email = $3, telefone = $4, busca = $5, cadastro = $6 where id = $1 and finalizado_em is null returning id',
-    [p.id, limpas.nome, limpas.email, limpas.telefone, textoDeBusca(limpas), JSON.stringify(limpas)]);
+  const [l] = await sql('update pacientes set nome = $2, email = $3, telefone = $4, busca = $5, cadastro = $6, idioma = $7 where id = $1 and finalizado_em is null returning id',
+    [p.id, limpas.nome, limpas.email, limpas.telefone, textoDeBusca(limpas), JSON.stringify(limpas), idiomaDo(req)]);
   return l ? ok({ ok: true }) : falha(409, 'Este cadastro já foi concluído.');
 }
 
@@ -60,13 +64,13 @@ async function finalizar(req, p) {
   const pular = req.corpo?.pular === true;
   let triagem = null;
   if (!pular) {
-    const { erros, limpas } = validar(TRIAGEM, req.corpo?.respostas);
+    const { erros, limpas } = validar(TRIAGEM, req.corpo?.respostas, null, traducao(idiomaDo(req)));
     if (Object.keys(erros).length) return falha(422, 'Confira os campos destacados.', { erros });
     triagem = limpas;
   }
   // A condição garante que só uma chamada finaliza (e manda o e-mail), mesmo com clique duplo.
-  const [feito] = await sql('update pacientes set triagem = $2, triagem_pulada = $3, finalizado_em = now() where id = $1 and finalizado_em is null returning *',
-    [p.id, triagem && JSON.stringify(triagem), pular]);
+  const [feito] = await sql('update pacientes set triagem = $2, triagem_pulada = $3, idioma = $4, finalizado_em = now() where id = $1 and finalizado_em is null returning *',
+    [p.id, triagem && JSON.stringify(triagem), pular, idiomaDo(req)]);
   if (feito) await mandarEmail(feito);
   return ok(await situacaoDoPaciente(feito || p, true));
 }
@@ -91,7 +95,7 @@ async function pagar(req, p) {
   if (p.square_link) return ok({ url: p.square_link });
   if (!situacao().pagamento) return falha(503, 'O pagamento on-line ainda não está disponível.');
   try {
-    const l = await criarLink(p);
+    const l = await criarLink(p, idiomaDo(req));
     await sql('update pacientes set square_link = $2, square_pedido = $3 where id = $1', [p.id, l.url, l.pedido]);
     return ok({ url: l.url });
   } catch (e) {
@@ -187,7 +191,7 @@ async function listar(req) {
 }
 
 async function abrir(s, id) {
-  const [p] = await sql(`select id, nome, email, telefone, cadastro, triagem, triagem_pulada, criado_em, finalizado_em, email_enviado_em, pagamento, pago_em, pago_via
+  const [p] = await sql(`select id, nome, email, telefone, cadastro, triagem, triagem_pulada, idioma, criado_em, finalizado_em, email_enviado_em, pagamento, pago_em, pago_via
     from pacientes where id = $1`, [id]);
   if (!p) return falha(404, 'Paciente não encontrado.');
   await registrar(s, id, 'abriu');

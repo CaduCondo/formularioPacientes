@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import { createBdd, test as base } from 'playwright-bdd';
 import { CADASTRO, TRIAGEM, secoesVisiveis } from '../../public/formularios.js';
+import { emPortugues } from '../../public/idiomas.js';
 import { assinaturaSquare } from '../../src/seguranca.js';
 import { CHAVE_WEBHOOK, SENHA, cadastro, cpfInventado, triagem } from '../../test/massa.js';
 
@@ -51,12 +52,13 @@ Then('vejo a etapa {string}', async ({ page }, nome) => { await etapa(page, nome
 Then('não há rolagem lateral', async ({ page }) => { expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0); });
 
 // ---------- Cadastro ----------
-async function preencher(page, secao, r) {
+/** `t` traduz os rótulos das opções quando a tela está em outro idioma; a massa fica sempre em português. */
+export async function preencher(page, secao, r, t = emPortugues) {
   for (const c of secao.campos) {
     const v = r[c.id];
     if (v === undefined) continue;
     const campo = page.locator(`[data-campo="${c.id}"]`);
-    if (['unica', 'multipla', 'aceites', 'escala'].includes(c.tipo)) for (const o of [v].flat()) await campo.getByLabel(o, { exact: true }).check();
+    if (['unica', 'multipla', 'aceites', 'escala'].includes(c.tipo)) for (const o of [v].flat()) await campo.getByLabel(t(o), { exact: true }).check();
     else if (c.tipo === 'lista') await campo.locator('select').selectOption(v);
     else await campo.locator('input, textarea').first().fill(v);
   }
@@ -95,11 +97,12 @@ Then('o e-mail com minhas respostas foi enviado', async ({ request, ctx }) => {
 });
 When('eu vou pagar', async ({ page }) => { await botao(page, 'Pagar com cartão').click(); });
 Then('chego à página de pagamento do Square', async ({ page, ctx }) => { await page.waitForURL(/\/pagar\//); ctx.pedido = `pedido-${page.url().split('/pagar/')[1]}`; });
-When('o Square confirma o pagamento', async ({ request, baseURL, ctx }) => {
+export async function confirmarNoSquare(request, baseURL, ctx) {
   const texto = JSON.stringify({ type: 'payment.updated', data: { object: { payment: { id: `pg-${ctx.pedido}`, order_id: ctx.pedido, status: 'COMPLETED', amount_money: { amount: 32000, currency: 'USD' } } } } });
   const r = await request.post('/api/square/aviso', { data: Buffer.from(texto), headers: { 'content-type': 'application/json', 'x-square-hmacsha256-signature': assinaturaSquare(CHAVE_WEBHOOK, `${baseURL}/api/square/aviso`, texto) } });
   expect(r.status()).toBe(200);
-});
+}
+When('o Square confirma o pagamento', async ({ request, baseURL, ctx }) => { await confirmarNoSquare(request, baseURL, ctx); });
 When('eu volto para o cadastro', async ({ page }) => { await page.goto('/cadastro'); });
 When('eu clico no botão {string}', async ({ page }, nome) => { await botao(page, nome).click(); });
 When('eu digito {string} no campo {string}', async ({ page }, texto, campo) => { await page.getByLabel(`${campo} *`, { exact: true }).fill(texto); });

@@ -6,7 +6,7 @@
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; scroll-padding-top: 88px; -webkit-text-size-adjust: 100%; }
-body { margin: 0; font: 400 1.0625rem/1.6 Figtree, 'Segoe UI', system-ui, sans-serif; color: var(--texto); background: #fff; }
+body { margin: 0; font: 400 1.0625rem/1.6 Figtree, 'Segoe UI', system-ui, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif; color: var(--texto); background: #fff; }
 h1, h2, h3 { color: var(--marinho); line-height: 1.15; margin: 0; text-wrap: balance; letter-spacing: -.015em; }
 h2 { font-size: clamp(1.75rem, 1.3rem + 1.8vw, 2.5rem); font-weight: 700; }
 h3 { font-size: 1.25rem; font-weight: 700; letter-spacing: -.005em; }
@@ -32,7 +32,16 @@ img { max-width: 100%; display: block; }
 .topo .faixa { display: flex; align-items: center; gap: 28px; min-height: 72px; }
 .topo img { height: 48px; width: auto; }
 .topo nav { display: flex; gap: 24px; margin-left: auto; }
-.topo .entrada { margin-left: auto; } .topo nav + .entrada { margin-left: 0; }
+.topo .entrada, .topo .idiomas { margin-left: auto; } .topo nav + .idiomas, .topo .idiomas + .entrada { margin-left: 0; }
+.idiomas { position: relative; }
+.idiomas summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 12px; border-radius: var(--raio); color: var(--marinho); font-weight: 600; cursor: pointer; list-style: none; white-space: nowrap; }
+.idiomas summary::-webkit-details-marker { display: none; }
+.idiomas summary::after { content: ''; width: 7px; height: 7px; margin-top: -4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.idiomas summary:hover, .idiomas[open] summary { background: var(--nevoa); }
+.idiomas svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; } .idiomas .sigla { display: none; }
+.idiomas ul { position: absolute; right: 0; top: calc(100% + 6px); z-index: 11; min-width: 180px; margin: 0; padding: 6px; list-style: none; background: #fff; border: 1px solid var(--linha); border-radius: var(--raio); box-shadow: 0 12px 32px rgb(16 29 64 / .16); }
+.idiomas li a { display: flex; align-items: center; min-height: 44px; padding: 6px 14px; border-radius: 6px; color: var(--texto); text-decoration: none; }
+.idiomas li a:hover { background: var(--nevoa); } .idiomas li a[aria-current] { color: var(--magenta); font-weight: 700; }
 .topo nav a { color: var(--texto); text-decoration: none; font-weight: 500; padding: 8px 0; white-space: nowrap; }
 .topo nav a:hover { color: var(--magenta); }
 
@@ -194,8 +203,8 @@ section.bloco { padding: 28px; } .avisos { position: sticky; top: 80px; z-index:
   .pacientes, .pacientes tbody, .pacientes tr, .pacientes td { display: block; } .pacientes thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .pacientes tr { padding: 10px 12px 14px; border-top: 1px solid var(--linha); } .pacientes td:nth-child(n) { padding: 2px 6px; border: 0; white-space: normal; } .pacientes td[data-rotulo]::before { content: attr(data-rotulo) ' '; color: var(--suave); } .pacientes td:last-child { padding-top: 8px; }
 }
+@media (max-width: 1080px) { .topo nav { display: none; } .topo nav + .idiomas { margin-left: auto; } }
 @media (max-width: 900px) {
-  .topo nav { display: none; } .topo nav + .entrada { margin-left: auto; }
   .abertura .faixa { grid-template-columns: 1fr; gap: 0; }
   .abertura .foto { height: 260px; margin: 0 -24px; } .abertura .foto img { border-radius: 0 0 0 0; border-top-left-radius: 60% 100%; }
   .abertura .fala { padding-bottom: 40px; }
@@ -208,6 +217,7 @@ section.bloco { padding: 28px; } .avisos { position: sticky; top: 80px; z-index:
 }
 @media (max-width: 600px) {
   body { font-size: 1rem; }
+  .idiomas .por-extenso { display: none; } .idiomas .sigla { display: inline; } .idiomas summary { padding: 6px 8px; gap: 6px; }
   .topo .faixa { padding: 0 16px; gap: 10px; min-height: 64px; } .topo img { height: 40px; } .topo .botao { padding: 6px 12px; }
   .campos { grid-template-columns: minmax(0, 1fr); } .campo.meia, .campo.terco { grid-column: 1 / -1; }
   .opcoes.duas, .opcoes.curtas.empilha { grid-template-columns: 1fr; } .opcoes.curtas { grid-template-columns: 1fr 1fr; } .opcoes.curtas.tres { grid-template-columns: repeat(3, minmax(max-content, 1fr)); gap: 8px; } .opcoes.curtas.tres .opcao { gap: 6px; padding: 11px 9px; }

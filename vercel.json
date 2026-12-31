@@ -17,6 +17,7 @@
       ]
     },
     { "source": "/fontes/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/(en|es|fr|it|zh)/cadastro", "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }] },
     { "source": "/(cadastro|doutor)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }] }
   ]
 }

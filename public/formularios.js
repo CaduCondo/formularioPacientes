@@ -1,7 +1,10 @@
 // Definição dos dois formulários. É a ÚNICA fonte das perguntas: a tela, a validação do servidor,
 // o e-mail e a área do doutor leem daqui. Mudou uma pergunta, mudou em todo lugar.
+// O português é também a chave da tradução (idiomas/formularios.js) e o valor gravado: o paciente lê a opção
+// no idioma dele, mas o banco, o painel e o e-mail recebem sempre a opção em português.
 //   Formulário 1: "Cadastro inicial" (Google Forms da Brain Leap Consulting).
 //   Formulário 2: "Pré-triagem de lesão medular" (documento de apoio, Miami Project).
+import { emPortugues } from './idiomas.js';
 
 const SIM_NAO = ['Sim', 'Não'];
 const SIM_PARCIAL_NAO = ['Sim', 'Parcialmente', 'Não', 'Não sei'];
@@ -17,8 +20,8 @@ export const FORMAS_PAGAMENTO = [
   { id: 'transferencia', nome: 'Transferência bancária (wire transfer)' },
 ];
 /** Lista para o meio de uma frase: "cartão de crédito, Zelle ou transferência bancária". */
-export const fraseDasFormas = (ids) => new Intl.ListFormat('pt-BR', { type: 'disjunction' })
-  .format(FORMAS_PAGAMENTO.filter((f) => ids.includes(f.id)).map((f) => (f.id === 'zelle' ? f.nome : f.nome[0].toLowerCase() + f.nome.slice(1))));
+export const fraseDasFormas = (ids, t = emPortugues, lang = 'pt-BR') => new Intl.ListFormat(lang, { type: 'disjunction' })
+  .format(FORMAS_PAGAMENTO.filter((f) => ids.includes(f.id)).map((f) => { const nome = t(f.nome); return f.id === 'zelle' ? nome : nome[0].toLowerCase() + nome.slice(1); }));
 
 /** Pergunta de escolha única com espaço para explicar com as próprias palavras. */
 const escolha = (id, rotulo, opcoes = SIM_NAO, extra = {}) => ({ id, rotulo, tipo: 'unica', opcoes, detalhe: true, ...extra });
@@ -251,43 +254,43 @@ export const camposVisiveis = (secao, r) => secao.campos.filter((c) => aparece(c
 
 export function anoAtual() { return new Date().getFullYear(); }
 
-/** Devolve a mensagem de erro de um campo, ou null. */
-export function erroDoCampo(c, valor) {
+/** Devolve a mensagem de erro de um campo, no idioma de `t`, ou null. */
+export function erroDoCampo(c, valor, t = emPortugues) {
   if (vazio(valor)) {
     if (!c.obrigatorio) return null;
-    if (c.tipo === 'aceites') return 'Para continuar, é preciso concordar com todos os itens.';
-    return ['unica', 'multipla', 'lista'].includes(c.tipo) ? 'Escolha uma opção.' : 'Preencha este campo.';
+    if (c.tipo === 'aceites') return t('Para continuar, é preciso concordar com todos os itens.');
+    return ['unica', 'multipla', 'lista'].includes(c.tipo) ? t('Escolha uma opção.') : t('Preencha este campo.');
   }
   const lista = ['multipla', 'aceites'].includes(c.tipo);
-  if (lista !== Array.isArray(valor)) return 'Resposta inválida.';
+  if (lista !== Array.isArray(valor)) return t('Resposta inválida.');
   if (lista) {
-    if (valor.length > c.opcoes.length || !valor.every((v) => c.opcoes.includes(v))) return 'Opção inválida.';
-    if (c.tipo === 'aceites' && !c.opcoes.every((o) => valor.includes(o))) return 'Para continuar, é preciso concordar com todos os itens.';
+    if (valor.length > c.opcoes.length || !valor.every((v) => c.opcoes.includes(v))) return t('Opção inválida.');
+    if (c.tipo === 'aceites' && !c.opcoes.every((o) => valor.includes(o))) return t('Para continuar, é preciso concordar com todos os itens.');
     return null;
   }
-  const t = String(valor);
+  const v = String(valor);
   switch (c.tipo) {
-    case 'unica': case 'lista': return c.opcoes.includes(t) ? null : 'Opção inválida.';
-    case 'email': return /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/.test(t) && t.length <= (c.max || 160) ? null : 'Confira o e-mail. Exemplo: nome@exemplo.com';
-    case 'tel': { const n = t.replace(/\D/g, '').length; return n >= 8 && n <= 15 && /^[\d\s()+.-]+$/.test(t) ? null : 'Confira o telefone, com código do país e DDD.'; }
+    case 'unica': case 'lista': return c.opcoes.includes(v) ? null : t('Opção inválida.');
+    case 'email': return /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/.test(v) && v.length <= (c.max || 160) ? null : t('Confira o e-mail. Exemplo: nome@exemplo.com');
+    case 'tel': { const n = v.replace(/\D/g, '').length; return n >= 8 && n <= 15 && /^[\d\s()+.-]+$/.test(v) ? null : t('Confira o telefone, com código do país e DDD.'); }
     case 'data': {
-      const m = t.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      const m = v.match(/^(\d{4})-(\d{2})-(\d{2})$/);
       const d = m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
       const existe = d && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
-      return existe && +m[1] >= 1900 && d <= new Date() ? null : 'Confira a data.';
+      return existe && +m[1] >= 1900 && d <= new Date() ? null : t('Confira a data.');
     }
-    case 'ano': return /^\d{4}$/.test(t) && +t >= 1900 && +t <= anoAtual() ? null : `Informe um ano entre 1900 e ${anoAtual()}.`;
+    case 'ano': return /^\d{4}$/.test(v) && +v >= 1900 && +v <= anoAtual() ? null : t('Informe um ano entre 1900 e {ano}.', { ano: anoAtual() });
     case 'numero': case 'escala': {
-      const n = Number(t.replace(',', '.'));
-      if (!Number.isFinite(n) || n < c.min || n > c.max) return `Informe um número entre ${c.min} e ${c.max}.`;
-      return (c.inteiro || c.tipo === 'escala') && !Number.isInteger(n) ? 'Informe um número inteiro.' : null;
+      const n = Number(v.replace(',', '.'));
+      if (!Number.isFinite(n) || n < c.min || n > c.max) return t('Informe um número entre {min} e {max}.', c);
+      return (c.inteiro || c.tipo === 'escala') && !Number.isInteger(n) ? t('Informe um número inteiro.') : null;
     }
-    default: { const max = c.max || 2000; return t.length > max ? `Use no máximo ${max} caracteres.` : null; }
+    default: { const max = c.max || 2000; return v.length > max ? t('Use no máximo {max} caracteres.', { max }) : null; }
   }
 }
 
 /** Valida e limpa: só saem perguntas conhecidas e visíveis. Devolve { erros, limpas }. */
-export function validar(form, respostas, secoes = null) {
+export function validar(form, respostas, secoes = null, t = emPortugues) {
   const entrada = respostas && typeof respostas === 'object' && !Array.isArray(respostas) ? respostas : {};
   const r = {};
   for (const [k, v] of Object.entries(entrada)) r[k] = typeof v === 'string' ? v.trim() : v;
@@ -296,7 +299,7 @@ export function validar(form, respostas, secoes = null) {
   for (const s of secoes || secoesVisiveis(form, r)) {
     for (const c of camposVisiveis(s, r)) {
       const v = r[c.id];
-      const erro = erroDoCampo(c, v);
+      const erro = erroDoCampo(c, v, t);
       if (erro) { erros[c.id] = erro; continue; }
       if (vazio(v)) continue;
       limpas[c.id] = Array.isArray(v) ? [...new Set(v)] : String(v);
@@ -308,9 +311,9 @@ export function validar(form, respostas, secoes = null) {
   return { erros, limpas };
 }
 
-export function pesEPolegadas(cm) {
+export function pesEPolegadas(cm, t = emPortugues) {
   const pol = Math.round(Number(String(cm).replace(',', '.')) / 2.54);
-  return `${Math.floor(pol / 12)} pés e ${pol % 12} pol`;
+  return t('{pes} pés e {pol} pol', { pes: Math.floor(pol / 12), pol: pol % 12 });
 }
 
 /** Texto de uma resposta para leitura humana (área do doutor e e-mail). '' = não respondeu. */

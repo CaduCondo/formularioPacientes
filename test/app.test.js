@@ -403,3 +403,24 @@ test('saúde diz o que está ligado sem mostrar chaves', async () => {
   assert.deepEqual(corpo, { ok: true, banco: true, login: true, email: true, pagamento: true, avisoDePagamento: true });
 });
 test('endereço desconhecido é 404', async () => assert.equal((await chamar('GET /api/nada')).status, 404));
+
+test('idioma: opções gravadas em português, link do Square e volta no idioma do paciente', async () => {
+  const idioma = { 'x-idioma': 'fr' };
+  const { corpo } = await chamar('POST /api/cadastro', { respostas: cadastro() }, idioma);
+  const h = { 'x-cadastro': corpo.token, ...idioma };
+  assert.equal((await chamar('PUT /api/triagem', { respostas: triagem({ altura: '1' }) }, h)).corpo.erros.altura, 'Indiquez un nombre entre 40 et 250.');
+  assert.equal((await chamar('PUT /api/triagem', { respostas: triagem() }, h)).status, 200);
+  const [p] = await sql('select id, idioma, cadastro, triagem from pacientes');
+  assert.deepEqual([p.idioma, p.cadastro.trial, p.triagem.genero], ['fr', ['Lesão medular'], 'Feminino']);
+  const url = (await chamar('POST /api/pagamento', undefined, h)).corpo.url;
+  const pedido = (await recebidos(LINKS)).at(-1).corpo;
+  assert.equal(pedido.quick_pay.name, 'Conseil en recherche clinique (3 mois)');
+  assert.equal(pedido.checkout_options.redirect_url, 'https://site.exemplo/fr/cadastro?pago=1');
+  // Trocar de idioma depois não cria outra cobrança.
+  assert.equal((await chamar('POST /api/pagamento', undefined, { ...h, 'x-idioma': 'it' })).corpo.url, url);
+  assert.equal((await chamar(`GET /api/doutor/pacientes/${p.id}`, undefined, await entrar())).corpo.idioma, 'fr');
+});
+test('idioma desconhecido vira português', async () => {
+  await chamar('POST /api/cadastro', { respostas: cadastro() }, { 'x-idioma': "x'; drop" });
+  assert.equal((await sql('select idioma from pacientes'))[0].idioma, 'pt');
+});

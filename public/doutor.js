@@ -1,5 +1,6 @@
 import { formatarCpf } from '/cpf.js';
 import { CADASTRO, FORMAS_PAGAMENTO, TRIAGEM, resumo } from '/formularios.js';
+import { acharIdioma } from '/idiomas.js';
 import { api, el } from '/tela.js';
 
 const tela = document.getElementById('tela');
@@ -103,7 +104,8 @@ const formulario = (titulo, form, r) => el('div', { classe: 'bloco' }, el('h2', 
 
 function detalhes(p, atualizarSelo) {
   const recado = el('p', { role: 'status' });
-  const estado = () => (p.pagamento === 'pago' ? `Pago em ${dataHora(p.pago_em)} (${p.pago_via}).` : p.finalizado_em ? `Concluído em ${dataHora(p.finalizado_em)}.` : `Começou em ${dataHora(p.criado_em)} e ainda não terminou.`);
+  const situacao = () => (p.pagamento === 'pago' ? `Pago em ${dataHora(p.pago_em)} (${p.pago_via}).` : p.finalizado_em ? `Concluído em ${dataHora(p.finalizado_em)}.` : `Começou em ${dataHora(p.criado_em)} e ainda não terminou.`);
+  const estado = () => `${situacao()} Idioma do paciente: ${acharIdioma(p.idioma).painel}.`;
   recado.textContent = estado();
   const marcar = el('button', { classe: 'botao claro pequeno', type: 'button', onclick: async () => {
     marcar.disabled = true;
